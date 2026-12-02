@@ -91,6 +91,13 @@
       </div>
 
       <div class="flex items-center gap-1.5 shrink-0">
+        <button
+          id="roleModeBtn"
+          type="button"
+          class="touch-btn text-[11px] font-bold px-2.5 py-1 rounded-lg bg-tg-card hover:bg-tg-cardHover text-slate-200 border border-tg-border"
+        >
+          🎮 Игрок
+        </button>
         <span
           id="saveBadge"
           class="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/25"
@@ -210,7 +217,6 @@
           </select>
         </div>
 
-        <!-- Редактор необходимых деталей по гайду -->
         <div class="bg-tg-bg/80 border border-tg-border rounded-2xl p-3 space-y-2">
           <div class="flex items-center justify-between">
             <span class="text-xs font-bold text-white">Необходимые детали (по гайду)</span>
@@ -255,27 +261,26 @@
       ];
 
       const PARTS_CATALOG = [
-        // Двигатель
         { id: 'eng_1', system: 'engine', tier: 1, tierLabel: 'Сегмент', name: 'Сегмент двигателя', aliases: ['сегмент двигателя', 'сегмент двиг', 'маховик'] },
         { id: 'eng_2', system: 'engine', tier: 2, tierLabel: 'Компонент', name: 'Компонент двигателя', aliases: ['компонент двигателя', 'компонент двиг', 'впускной коллектор', 'коллектор'] },
         { id: 'eng_3', system: 'engine', tier: 3, tierLabel: 'Переделка', name: 'Переделочник двигателя', aliases: ['переделочник двигателя', 'переделка двигателя', 'комплект двигателя'] },
-        // Турбо
+
         { id: 'trb_1', system: 'turbo', tier: 1, tierLabel: 'Сегмент', name: 'Сегмент турбо', aliases: ['сегмент турбо', 'упорный стакан', 'стакан'] },
         { id: 'trb_2', system: 'turbo', tier: 2, tierLabel: 'Компонент', name: 'Компонент турбо', aliases: ['компонент турбо', 'крыльчатка'] },
         { id: 'trb_3', system: 'turbo', tier: 3, tierLabel: 'Переделка', name: 'Переделочник турбо', aliases: ['переделочник турбо', 'переделка турбо', 'комплект турбо'] },
-        // Трансмиссия
+
         { id: 'trn_1', system: 'transmission', tier: 1, tierLabel: 'Сегмент', name: 'Сегмент трансмиссии', aliases: ['сегмент трансмиссии', 'сегмент кпп', 'входной вал', 'вал'] },
         { id: 'trn_2', system: 'transmission', tier: 2, tierLabel: 'Компонент', name: 'Компонент трансмиссии', aliases: ['компонент трансмиссии', 'компонент кпп', 'диск сцепления', 'сцепление'] },
         { id: 'trn_3', system: 'transmission', tier: 3, tierLabel: 'Переделка', name: 'Переделочник трансмиссии', aliases: ['переделочник трансмиссии', 'переделочник кпп', 'переделка кпп', 'комплект трансмиссии'] },
-        // Колёса
+
         { id: 'whl_1', system: 'wheels', tier: 1, tierLabel: 'Сегмент', name: 'Сегмент колёс', aliases: ['сегмент колёс', 'сегмент колес', 'протектор'] },
         { id: 'whl_2', system: 'wheels', tier: 2, tierLabel: 'Компонент', name: 'Компонент колёс', aliases: ['компонент колёс', 'компонент колес', 'тормозной диск'] },
         { id: 'whl_3', system: 'wheels', tier: 3, tierLabel: 'Переделка', name: 'Переделочник колёс', aliases: ['переделочник колёс', 'переделочник колес', 'переделка колес', 'комплект колес'] },
-        // ЭБУ
+
         { id: 'ecu_1', system: 'ecu', tier: 1, tierLabel: 'Сегмент', name: 'Сегмент ЭБУ', aliases: ['сегмент эбу', 'термодатчик', 'датчик'] },
         { id: 'ecu_2', system: 'ecu', tier: 2, tierLabel: 'Компонент', name: 'Компонент ЭБУ', aliases: ['компонент эбу', 'жгут проводов', 'жгут'] },
         { id: 'ecu_3', system: 'ecu', tier: 3, tierLabel: 'Переделка', name: 'Переделочник ЭБУ', aliases: ['переделочник эбу', 'переделка эбу', 'комплект эбу'] },
-        // Нитро
+
         { id: 'nos_1', system: 'nitro', tier: 1, tierLabel: 'Сегмент', name: 'Сегмент нитро', aliases: ['сегмент нитро', 'клапан'] },
         { id: 'nos_2', system: 'nitro', tier: 2, tierLabel: 'Компонент', name: 'Компонент нитро', aliases: ['компонент нитро', 'воздухозаборник'] },
         { id: 'nos_3', system: 'nitro', tier: 3, tierLabel: 'Переделка', name: 'Переделочник нитро', aliases: ['переделочник нитро', 'переделка нитро', 'комплект нитро'] }
@@ -389,7 +394,6 @@
           });
           return { '3': r3, '4': r4, '5': r5 };
         }
-        // sport_7d
         Object.assign(r3, {
           eng_1: 4, eng_2: 2,
           trb_1: 4, trb_2: 2,
@@ -418,7 +422,7 @@
       }
 
       // =========================================================================
-      // 2. НАЧАЛЬНЫЕ ДАННЫЕ ПО МАШИНАМ (NISSAN 180SX + ПОПУЛЯРНЫЕ СОБЫТИЯ)
+      // 2. НАЧАЛЬНЫЕ ДАННЫЕ ПО МАШИНАМ
       // =========================================================================
       function createInitialCars() {
         const nissanSubEvents = buildDefaultSubEventsForCar(5, { 1: 5, 2: 7, 3: 9, 4: 14, 5: 16 });
@@ -511,7 +515,7 @@
           if (!raw) {
             return {
               userId: TELEGRAM_USER_ID,
-              adminMode: false,
+              roleMode: 'player',
               selectedCarId: fallbackCars[0].id,
               editedCarIds: [fallbackCars[0].id],
               activeTab: 'hunt',
@@ -551,7 +555,7 @@
 
           return {
             userId: TELEGRAM_USER_ID,
-            adminMode: Boolean(parsed.adminMode),
+            roleMode: parsed.roleMode === 'admin' ? 'admin' : 'player',
             selectedCarId,
             editedCarIds,
             activeTab: ['hunt', 'audit', 'guide'].includes(parsed.activeTab) ? parsed.activeTab : 'hunt',
@@ -563,7 +567,7 @@
         } catch (_) {
           return {
             userId: TELEGRAM_USER_ID,
-            adminMode: false,
+            roleMode: 'player',
             selectedCarId: fallbackCars[0].id,
             editedCarIds: [fallbackCars[0].id],
             activeTab: 'hunt',
@@ -577,6 +581,382 @@
         }
       }
 
+      // =========================================================================
+      // 3B. МОДУЛЬ CLOUD STORAGE (OFFLINE-FIRST + SUPABASE REST SYNC)
+      // =========================================================================
+      const CloudStorage = (function () {
+        const SUPABASE_URL = 'https://jhhrjtsgippmucbdwlei.supabase.co';
+        const SUPABASE_ANON_KEY = 'sb_publishable_0P7GTxtkzRVPLFWsGtNqPQ_lEsjvVlp';
+
+        const OUTBOX_KEY_PREFIX = 'nfs_nl_cloud_outbox_v1_';
+        let syncTimer = null;
+        let isFlushing = false;
+
+        function isConfigured() {
+          return (
+            typeof SUPABASE_URL === 'string' &&
+            typeof SUPABASE_ANON_KEY === 'string' &&
+            SUPABASE_URL.startsWith('https://') &&
+            !SUPABASE_URL.includes('YOUR_PROJECT_REF') &&
+            SUPABASE_ANON_KEY.length > 10 &&
+            !SUPABASE_ANON_KEY.includes('YOUR_SUPABASE_ANON_KEY')
+          );
+        }
+
+        function getOutboxKey(userId) {
+          return `${OUTBOX_KEY_PREFIX}${userId}`;
+        }
+
+        function loadOutbox(userId) {
+          try {
+            const raw = localStorage.getItem(getOutboxKey(userId));
+            const parsed = raw ? JSON.parse(raw) : null;
+            return {
+              progressCarIds: Array.isArray(parsed && parsed.progressCarIds) ? parsed.progressCarIds : [],
+              templateCarIds: Array.isArray(parsed && parsed.templateCarIds) ? parsed.templateCarIds : []
+            };
+          } catch (_) {
+            return { progressCarIds: [], templateCarIds: [] };
+          }
+        }
+
+        function saveOutbox(userId, outbox) {
+          try {
+            localStorage.setItem(getOutboxKey(userId), JSON.stringify(outbox));
+          } catch (_) {}
+        }
+
+        function markPendingSync(userId, { progressCarId = null, templateCarId = null } = {}) {
+          const outbox = loadOutbox(userId);
+          if (progressCarId && !outbox.progressCarIds.includes(progressCarId)) {
+            outbox.progressCarIds.push(progressCarId);
+          }
+          if (templateCarId && !outbox.templateCarIds.includes(templateCarId)) {
+            outbox.templateCarIds.push(templateCarId);
+          }
+          saveOutbox(userId, outbox);
+        }
+
+        function buildHeaders(userId, extra = {}) {
+          return {
+            'Content-Type': 'application/json',
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+            'x-telegram-user-id': String(userId),
+            ...extra
+          };
+        }
+
+        function updateBadge(statusText, tone = 'ok') {
+          const badge = document.getElementById('saveBadge');
+          if (!badge) return;
+          const styles = {
+            ok: 'text-[11px] font-medium px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/25',
+            sync: 'text-[11px] font-medium px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-300 border border-sky-500/25',
+            offline: 'text-[11px] font-medium px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/25'
+          };
+          badge.className = styles[tone] || styles.ok;
+          badge.textContent = statusText;
+        }
+
+        function extractCustomOverrides(car, prog) {
+          return {
+            days: car.days,
+            dailySubEvents: car.dailySubEvents || {},
+            dailyFixedDrops: car.dailyFixedDrops || {},
+            requirementsByStars: car.requirementsByStars || {},
+            upgradeStages: prog.upgradeStages || car.upgradeStages || []
+          };
+        }
+
+        function applyOverridesToCar(templateCar, overrides) {
+          const merged = JSON.parse(JSON.stringify(templateCar));
+          if (!overrides || typeof overrides !== 'object') return merged;
+          if (overrides.days === 5 || overrides.days === 7) merged.days = overrides.days;
+          if (overrides.dailySubEvents && typeof overrides.dailySubEvents === 'object') {
+            merged.dailySubEvents = overrides.dailySubEvents;
+          }
+          if (overrides.dailyFixedDrops && typeof overrides.dailyFixedDrops === 'object') {
+            merged.dailyFixedDrops = overrides.dailyFixedDrops;
+          }
+          if (overrides.requirementsByStars && typeof overrides.requirementsByStars === 'object') {
+            merged.requirementsByStars = {
+              ...(merged.requirementsByStars || {}),
+              ...overrides.requirementsByStars
+            };
+          }
+          if (Array.isArray(overrides.upgradeStages) && overrides.upgradeStages.length) {
+            merged.upgradeStages = overrides.upgradeStages;
+          }
+          return merged;
+        }
+
+        function serializeUserProgress(userId, car, prog) {
+          return {
+            telegram_user_id: String(userId),
+            car_id: String(car.id),
+            target_stars: Number(prog.targetStars || car.targetStars || 4),
+            logged_parts: prog.loggedParts || {},
+            warehouse_stock: prog.warehouseStock || {},
+            checked_conversions: prog.checkedConversions || {},
+            completed_days: prog.completedDays || {},
+            completed_sub_events: prog.completedSubEvents || {},
+            custom_overrides: extractCustomOverrides(car, prog),
+            action_history: Array.isArray(prog.actionHistory) ? prog.actionHistory.slice(0, 60) : []
+          };
+        }
+
+        function serializeCarTemplate(car, adminTelegramId) {
+          return {
+            id: String(car.id),
+            name: String(car.name),
+            days: Number(car.days === 5 ? 5 : 7),
+            target_stars: Number(car.targetStars || 4),
+            requirements_by_stars: car.requirementsByStars || { '3': {}, '4': {}, '5': {} },
+            daily_sub_events: car.dailySubEvents || {},
+            upgrade_stages: car.upgradeStages || [],
+            admin_telegram_id: String(adminTelegramId)
+          };
+        }
+
+        async function fetchCloudData(userId) {
+          const headers = buildHeaders(userId);
+          const [templatesRes, progressRes] = await Promise.all([
+            fetch(`${SUPABASE_URL}/rest/v1/cars_templates?select=*&order=updated_at.desc`, { headers }),
+            fetch(
+              `${SUPABASE_URL}/rest/v1/user_progress?select=*&telegram_user_id=eq.${encodeURIComponent(userId)}`,
+              { headers }
+            )
+          ]);
+          if (!templatesRes.ok) throw new Error(`cars_templates HTTP ${templatesRes.status}`);
+          if (!progressRes.ok) throw new Error(`user_progress HTTP ${progressRes.status}`);
+          const templates = await templatesRes.json();
+          const progressRows = await progressRes.json();
+          return {
+            templates: Array.isArray(templates) ? templates : [],
+            progressRows: Array.isArray(progressRows) ? progressRows : []
+          };
+        }
+
+        async function upsertUserProgressRow(userId, row) {
+          const res = await fetch(
+            `${SUPABASE_URL}/rest/v1/user_progress?on_conflict=telegram_user_id,car_id`,
+            {
+              method: 'POST',
+              headers: buildHeaders(userId, {
+                Prefer: 'resolution=merge-duplicates,return=minimal'
+              }),
+              body: JSON.stringify(row)
+            }
+          );
+          if (!res.ok) {
+            const errText = await res.text().catch(() => '');
+            throw new Error(`Upsert user_progress failed (${res.status}): ${errText}`);
+          }
+        }
+
+        async function upsertCarTemplateRow(userId, row) {
+          const res = await fetch(`${SUPABASE_URL}/rest/v1/cars_templates?on_conflict=id`, {
+            method: 'POST',
+            headers: buildHeaders(userId, {
+              Prefer: 'resolution=merge-duplicates,return=minimal'
+            }),
+            body: JSON.stringify(row)
+          });
+          if (!res.ok) {
+            const errText = await res.text().catch(() => '');
+            throw new Error(`Upsert cars_templates failed (${res.status}): ${errText}`);
+          }
+        }
+
+        function mergeCloudIntoState(appState, cloudPayload) {
+          const outbox = loadOutbox(TELEGRAM_USER_ID);
+          const templatesById = new Map(
+            (cloudPayload.templates || []).map((t) => [
+              String(t.id),
+              {
+                id: String(t.id),
+                name: t.name,
+                days: Number(t.days) === 5 ? 5 : 7,
+                targetStars: Number(t.target_stars) || 4,
+                requirementsByStars: t.requirements_by_stars || { '3': {}, '4': {}, '5': {} },
+                dailySubEvents: t.daily_sub_events || {},
+                dailyFixedDrops: {},
+                upgradeStages: Array.isArray(t.upgrade_stages) ? t.upgrade_stages : [],
+                adminTelegramId: t.admin_telegram_id ? String(t.admin_telegram_id) : null
+              }
+            ])
+          );
+
+          const progressByCarId = new Map(
+            (cloudPayload.progressRows || []).map((r) => [String(r.car_id), r])
+          );
+
+          const nextCars = (appState.cars || []).map((localCar) => {
+            if (outbox.templateCarIds.includes(localCar.id)) return localCar;
+            const tpl = templatesById.get(localCar.id);
+            if (!tpl) return localCar;
+            const progRow = progressByCarId.get(localCar.id);
+            return applyOverridesToCar(tpl, progRow && progRow.custom_overrides);
+          });
+
+          for (const [tplId, tpl] of templatesById.entries()) {
+            if (!nextCars.some((c) => c.id === tplId)) {
+              const progRow = progressByCarId.get(tplId);
+              nextCars.push(applyOverridesToCar(tpl, progRow && progRow.custom_overrides));
+            }
+          }
+
+          appState.cars = nextCars;
+          appState.progressByCar = appState.progressByCar || {};
+
+          for (const [carId, row] of progressByCarId.entries()) {
+            if (outbox.progressCarIds.includes(carId)) continue;
+            const carObj = appState.cars.find((c) => c.id === carId);
+            if (!carObj) continue;
+            const baseProg = createEmptyCarProgress(carObj);
+            appState.progressByCar[carId] = {
+              ...baseProg,
+              targetStars: Number(row.target_stars || carObj.targetStars || 4),
+              loggedParts: clonePartMap(row.logged_parts, 0),
+              warehouseStock: clonePartMap(row.warehouse_stock, 0),
+              checkedConversions: row.checked_conversions || {},
+              completedDays: row.completed_days || {},
+              completedSubEvents: row.completed_sub_events || {},
+              actionHistory: Array.isArray(row.action_history) ? row.action_history : [],
+              upgradeStages:
+                row.custom_overrides && Array.isArray(row.custom_overrides.upgradeStages)
+                  ? row.custom_overrides.upgradeStages
+                  : baseProg.upgradeStages
+            };
+          }
+
+          if (appState.cars.length && !appState.cars.some((c) => c.id === appState.selectedCarId)) {
+            appState.selectedCarId = appState.cars[0].id;
+          }
+        }
+
+        async function flushOutbox(appState) {
+          if (!isConfigured() || isFlushing) return;
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            updateBadge('Офлайн (в очереди)', 'offline');
+            return;
+          }
+
+          const outbox = loadOutbox(TELEGRAM_USER_ID);
+          if (!outbox.progressCarIds.length && !outbox.templateCarIds.length) {
+            updateBadge('Облако ✓', 'ok');
+            return;
+          }
+
+          isFlushing = true;
+          updateBadge('Синхронизация...', 'sync');
+
+          try {
+            const remainingTemplates = [];
+            for (const carId of outbox.templateCarIds) {
+              const car = (appState.cars || []).find((c) => c.id === carId);
+              if (!car) continue;
+              const adminId = car.adminTelegramId || TELEGRAM_USER_ID;
+              try {
+                await upsertCarTemplateRow(TELEGRAM_USER_ID, serializeCarTemplate(car, adminId));
+              } catch (_) {
+                remainingTemplates.push(carId);
+              }
+            }
+
+            const remainingProgress = [];
+            for (const carId of outbox.progressCarIds) {
+              const car = (appState.cars || []).find((c) => c.id === carId);
+              const prog = appState.progressByCar && appState.progressByCar[carId];
+              if (!car || !prog) continue;
+              try {
+                await upsertUserProgressRow(TELEGRAM_USER_ID, serializeUserProgress(TELEGRAM_USER_ID, car, prog));
+              } catch (_) {
+                remainingProgress.push(carId);
+              }
+            }
+
+            saveOutbox(TELEGRAM_USER_ID, {
+              progressCarIds: remainingProgress,
+              templateCarIds: remainingTemplates
+            });
+
+            updateBadge(
+              remainingProgress.length === 0 ? 'Облако ✓' : 'Офлайн (в очереди)',
+              remainingProgress.length === 0 ? 'ok' : 'offline'
+            );
+          } catch (_) {
+            updateBadge('Офлайн (в очереди)', 'offline');
+          } finally {
+            isFlushing = false;
+          }
+        }
+
+        async function initAndSync(appState, onStateUpdated) {
+          if (!isConfigured()) {
+            updateBadge('Локально', 'ok');
+            return;
+          }
+
+          await flushOutbox(appState);
+
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            updateBadge('Офлайн', 'offline');
+            return;
+          }
+
+          try {
+            updateBadge('Синхронизация...', 'sync');
+            const cloudPayload = await fetchCloudData(TELEGRAM_USER_ID);
+            mergeCloudIntoState(appState, cloudPayload);
+            try {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+            } catch (_) {}
+            if (typeof onStateUpdated === 'function') {
+              onStateUpdated();
+            }
+            updateBadge('Облако ✓', 'ok');
+          } catch (_) {
+            updateBadge('Офлайн', 'offline');
+          }
+        }
+
+        function syncDebounced(appState, options = {}) {
+          const activeCarId = appState && appState.selectedCarId;
+          const isAdminMode = appState && appState.roleMode === 'admin';
+          markPendingSync(TELEGRAM_USER_ID, {
+            progressCarId: options.progressCarId || activeCarId || null,
+            templateCarId: options.templateCarId || (isAdminMode ? activeCarId : null)
+          });
+
+          if (!isConfigured()) {
+            updateBadge('Локально', 'ok');
+            return;
+          }
+
+          clearTimeout(syncTimer);
+          syncTimer = setTimeout(() => {
+            flushOutbox(appState);
+          }, 600);
+        }
+
+        if (typeof window !== 'undefined') {
+          window.addEventListener('online', () => {
+            if (typeof state !== 'undefined') {
+              flushOutbox(state);
+            }
+          });
+        }
+
+        return {
+          isConfigured,
+          initAndSync,
+          syncDebounced,
+          flushOutbox
+        };
+      })();
+
       let state = loadState();
       let pendingParsedGuide = null;
       let saveTimer = null;
@@ -585,7 +965,7 @@
         const badge = document.getElementById('saveBadge');
         if (badge) {
           badge.textContent = 'Сохранение...';
-          badge.className = 'text-[11px] font-medium px-2 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/25 hidden sm:inline-block';
+          badge.className = 'text-[11px] font-medium px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/25';
         }
         clearTimeout(saveTimer);
         saveTimer = setTimeout(() => {
@@ -593,8 +973,9 @@
             localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
             if (badge) {
               badge.textContent = 'Сохранено';
-              badge.className = 'text-[11px] font-medium px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 hidden sm:inline-block';
+              badge.className = 'text-[11px] font-medium px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/25';
             }
+            CloudStorage.syncDebounced(state);
           } catch (_) {}
         }, 120);
       }
@@ -698,8 +1079,6 @@
           }
         }
 
-        // Важно: в гайдах указано именно сколько нужно зафармить/докупить (guideNeeds).
-        // Фиксы не вычитаются из guideNeeds, а используются для сверки и добивания пропущенного.
         const items = PARTS_CATALOG.map((part) => {
           const neededToFarm = Number(guideNeeds[part.id] || 0);
           const logged = Number(prog.loggedParts[part.id] || 0);
@@ -741,6 +1120,17 @@
       // 5. ОТРИСОВКА ШАПКИ, ПЕРЕКЛЮЧАТЕЛЯ КАМПАНИЙ И ВКЛАДОК
       // =========================================================================
       function renderHeaderAndNav() {
+        const roleBtn = document.getElementById('roleModeBtn');
+        if (roleBtn) {
+          if (state.roleMode === 'admin') {
+            roleBtn.textContent = '🛠 Админ';
+            roleBtn.className = 'touch-btn text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-200 border border-amber-400/40';
+          } else {
+            roleBtn.textContent = '🎮 Игрок';
+            roleBtn.className = 'touch-btn text-[11px] font-bold px-2.5 py-1 rounded-lg bg-tg-card hover:bg-tg-cardHover text-slate-200 border border-tg-border';
+          }
+        }
+
         const carSelect = document.getElementById('carSelect');
         if (carSelect) {
           carSelect.innerHTML = state.cars
@@ -748,7 +1138,6 @@
             .join('');
         }
 
-        // Сверху отображаем только те машины, которые пользователь редактировал / запускал
         const campaignsBar = document.getElementById('editedCampaignsBar');
         if (campaignsBar) {
           const editedCars = state.editedCarIds
@@ -800,13 +1189,11 @@
       // 6. ВКЛАДКА 1: ГЛАВНОЕ / ДОБЫЧА
       // =========================================================================
       function renderHuntView(car, prog, stats) {
-        // Переделочники для выбранного события (включая уже отмеченные галочкой)
         const conversionItems = stats.items.filter(
           (it) => it.part.tier === 3 && (it.neededToFarm > 0 || Boolean(prog.checkedConversions[it.part.id]))
         );
         const checkedConvCount = conversionItems.filter((it) => Boolean(prog.checkedConversions[it.part.id])).length;
 
-        // Обычные детали (Сегменты и Компоненты), которые ещё осталось добыть (remainingToHunt > 0)
         const huntList = stats.items
           .filter((it) => it.part.tier !== 3 && it.remainingToHunt > 0)
           .sort((a, b) => {
@@ -815,11 +1202,9 @@
             return a.part.name.localeCompare(b.part.name, 'ru');
           });
 
-        // Сводка фиксов по дням (для сверки и добивания пропусков)
         const fixedList = stats.items.filter((it) => it.fixedTotal > 0);
 
         return `
-          <!-- Верхняя карточка прогресса и выбора цели звёзд -->
           <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <div>
@@ -859,7 +1244,6 @@
             </div>
           </section>
 
-          <!-- Компактная сворачиваемая плашка переделочников -->
           ${conversionItems.length > 0 ? `
             <section class="bg-amber-500/10 border border-amber-400/35 rounded-2xl overflow-hidden">
               <button
@@ -908,7 +1292,6 @@
             </section>
           ` : ''}
 
-          <!-- Сворачиваемая сверка фиксированных наград по дням -->
           ${fixedList.length > 0 ? `
             <section class="bg-tg-card border border-tg-border rounded-2xl overflow-hidden">
               <button
@@ -936,7 +1319,6 @@
             </section>
           ` : ''}
 
-          <!-- Список приоритетов фарма (осталось добыть > 0) -->
           <section class="space-y-2">
             <div class="flex items-center justify-between px-0.5">
               <h2 class="text-xs uppercase tracking-wider font-extrabold text-tg-muted">
@@ -1003,7 +1385,7 @@
       }
 
       // =========================================================================
-      // 7. ВКЛАДКА 2: РАСЧЁТЫ И СВЕРКА (ЗАКЛАДКИ АП 1 … АП N + 6 УЗЛОВ × 3 ДЕТАЛИ)
+      // 7. ВКЛАДКА 2: РАСЧЁТЫ И СВЕРКА
       // =========================================================================
       function renderAuditView(car, prog) {
         const stages = prog.upgradeStages || [];
@@ -1025,7 +1407,6 @@
               </button>
             </div>
 
-            <!-- Закладки этапов Ап 1 ... Ап N -->
             <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               ${stages.map((st) => {
                 const isSel = activeStage && st.id === activeStage.id;
@@ -1056,7 +1437,6 @@
             ` : ''}
           </section>
 
-          <!-- 6 карточек узлов по 3 детали в каждой -->
           <section class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             ${SYSTEMS.map((sys) => {
               const sysParts = PARTS_CATALOG.filter((p) => p.system === sys.key);
@@ -1093,12 +1473,11 @@
                           <div class="min-w-0">
                             <div class="text-xs font-bold text-white truncate">${escapeHtml(part.name)}</div>
                             <div class="text-[10px] text-tg-muted">
-                              ${escapeHtml(part.tierLabel)} • На складе: <b class="${diff >= 0 && stageNeed > 0 ? 'text-emerald-300' : 'text-white'}">${inStock}</b>
+                              ${escapeHtml(part.tierLabel)} • Склад: <b class="${diff >= 0 && stageNeed > 0 ? 'text-emerald-300' : 'text-white'}">${inStock}</b>
                             </div>
                           </div>
 
                           <div class="flex items-center gap-1.5 shrink-0">
-                            <!-- Рецепт этапа -->
                             <div class="flex items-center bg-tg-card border border-tg-border rounded-lg">
                               <button
                                 type="button"
@@ -1117,7 +1496,6 @@
                               >+</button>
                             </div>
 
-                            <!-- Склад -->
                             <div class="flex items-center bg-tg-card border border-tg-border rounded-lg">
                               <button
                                 type="button"
@@ -1148,7 +1526,7 @@
       }
 
       // =========================================================================
-      // 8. ПАРСЕР ГАЙДА (ТЕКСТ / HTML С NFS-NL.RU ИЛИ JSON-ПАКЕТ)
+      // 8. ПАРСЕР ГАЙДА
       // =========================================================================
       function resolvePartIdByName(rawName) {
         const clean = String(rawName || '')
@@ -1229,7 +1607,6 @@
             }
           }
 
-          // Формат: "Событие 2 - Сегмент двигателя" или "2. Сегмент турбо"
           const evMatch = line.match(/(?:событие|гонка)?\s*(\d{1,2})\s*[-—:.]\s*(.+)/i);
           if (evMatch) {
             const evNum = Number(evMatch[1]);
@@ -1240,7 +1617,6 @@
             }
           }
 
-          // Формат требований: "Сегмент двигателя - 5" или "Переделочник трансмиссии: 1"
           const pId = resolvePartIdByName(line);
           if (pId) {
             const qtyMatch = line.match(/(\d{1,2})\s*(?:шт)?$/);
@@ -1341,7 +1717,6 @@
         const completedCount = Number(prog.completedSubEvents[selectedDay] || 0);
         const allDayDone = Boolean(prog.completedDays[selectedDay]) || completedCount >= dayEvents.length;
 
-        // Итог фиксированных деталей за выбранный день
         const dayFixedSummary = {};
         const hasBindings = dayEvents.some((ev) => Boolean(ev.partId));
         if (hasBindings) {
@@ -1386,7 +1761,6 @@
               </button>
             </div>
 
-            <!-- Переключатель дней 1..N -->
             <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               ${Array.from({ length: days }, (_, idx) => idx + 1).map((d) => {
                 const evs = subEventsMap[d] || [];
@@ -1411,7 +1785,6 @@
               }).join('')}
             </div>
 
-            <!-- Список подсобытий выбранного дня -->
             <div class="space-y-1.5 pt-1">
               ${dayEvents.map((ev, idx) => {
                 const evNum = idx + 1;
@@ -1449,7 +1822,6 @@
               }).join('')}
             </div>
 
-            <!-- Итого фиксированных деталей за день -->
             <div class="bg-tg-bg/70 border border-tg-border rounded-xl p-2.5 space-y-1.5">
               <div class="text-[11px] font-bold text-tg-muted">
                 Итого фиксированных деталей за День ${selectedDay}:
@@ -1468,7 +1840,6 @@
             </div>
           </section>
 
-          <!-- Импорт и разбор гайда с форума -->
           <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <div>
@@ -1509,7 +1880,6 @@
             </div>
           </section>
 
-          <!-- Поделиться гайдом и этапами апов -->
           <section class="bg-tg-card border border-tg-border rounded-2xl p-3 flex items-center justify-between gap-2">
             <div>
               <h2 class="text-sm font-extrabold text-white">Поделиться гайдом и апами</h2>
@@ -1524,7 +1894,6 @@
             </button>
           </section>
 
-          <!-- История изменений -->
           <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2">
             <div class="flex items-center justify-between">
               <h2 class="text-sm font-extrabold text-white">История изменений</h2>
@@ -1571,7 +1940,6 @@
         prog.completedSubEvents[day] = clamped;
         prog.completedDays[day] = clamped >= dayEvents.length && dayEvents.length > 0;
 
-        // Если к событиям привязаны фиксированные детали, синхронно учитываем их в добыче/складе
         if (clamped > prevCount) {
           for (let i = prevCount; i < clamped; i++) {
             const pId = dayEvents[i] && dayEvents[i].partId;
@@ -1617,7 +1985,6 @@
           bindGuideEvents(car, prog);
         }
 
-        // Кнопки переключения между редактируемыми кампаниями в шапке
         document.querySelectorAll('.switch-car-chip').forEach((btn) => {
           btn.addEventListener('click', () => {
             const targetId = btn.getAttribute('data-switch-car');
@@ -1975,6 +2342,16 @@
       }
 
       function setupGlobalListeners() {
+        const roleBtn = document.getElementById('roleModeBtn');
+        if (roleBtn) {
+          roleBtn.addEventListener('click', () => {
+            state.roleMode = state.roleMode === 'admin' ? 'player' : 'admin';
+            scheduleSave();
+            renderView();
+            showToast(state.roleMode === 'admin' ? 'Режим: 🛠 Админ' : 'Режим: 🎮 Игрок');
+          });
+        }
+
         const carSelect = document.getElementById('carSelect');
         if (carSelect) {
           carSelect.addEventListener('change', () => {
@@ -2061,7 +2438,8 @@
               requirementsByStars: reqsByStars,
               dailySubEvents: buildDefaultSubEventsForCar(days),
               dailyFixedDrops: {},
-              upgradeStages: createDefaultUpgradeStages(days)
+              upgradeStages: createDefaultUpgradeStages(days),
+              adminTelegramId: state.roleMode === 'admin' ? TELEGRAM_USER_ID : null
             };
 
             state.cars.push(newCar);
@@ -2091,6 +2469,10 @@
 
         setupGlobalListeners();
         renderView();
+
+        CloudStorage.initAndSync(state, () => {
+          renderView();
+        });
       });
     })();
   </script>
