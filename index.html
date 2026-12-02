@@ -1,0 +1,2098 @@
+<!DOCTYPE html>
+<html lang="ru" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NFS No Limits — Помощник событий</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif']
+          },
+          colors: {
+            tg: {
+              bg: '#0f172a',
+              card: '#1e293b',
+              cardHover: '#263449',
+              border: '#334155',
+              accent: '#38bdf8',
+              accentDark: '#0284c7',
+              text: '#f1f5f9',
+              muted: '#94a3b8'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: #0f172a;
+      color: #f1f5f9;
+      font-family: 'Inter', system-ui, sans-serif;
+      overflow-x: hidden;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    .touch-btn {
+      transition: transform 0.08s ease, background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .touch-btn:active {
+      transform: scale(0.96);
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-tg-bg text-tg-text flex flex-col">
+  <!-- Верхняя панель -->
+  <header class="sticky top-0 z-30 bg-tg-bg/95 backdrop-blur border-b border-tg-border">
+    <div class="max-w-3xl mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0 flex-1">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 to-indigo-600 flex items-center justify-center font-extrabold text-sm text-white shrink-0 shadow">
+          NFS
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="text-[11px] uppercase tracking-wider text-tg-muted font-semibold leading-tight">
+            Особое событие
+          </div>
+          <div class="flex items-center gap-1.5 mt-0.5">
+            <select
+              id="carSelect"
+              aria-label="Выбор машины"
+              class="w-full max-w-[210px] sm:max-w-xs bg-tg-card border border-tg-border text-white text-sm font-bold rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-tg-accent truncate"
+            ></select>
+            <button
+              id="openAddCarModalBtn"
+              type="button"
+              title="Добавить машину"
+              class="touch-btn shrink-0 bg-tg-card hover:bg-tg-cardHover border border-tg-border text-tg-accent font-bold text-xs px-2.5 py-1.5 rounded-xl"
+            >
+              + Авто
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <span
+          id="saveBadge"
+          class="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/25"
+        >
+          Сохранено
+        </span>
+      </div>
+    </div>
+
+    <!-- Быстрое переключение редактируемых кампаний -->
+    <div id="editedCampaignsBar" class="max-w-3xl mx-auto px-3 pb-2"></div>
+
+    <!-- Навигация по разделам -->
+    <nav class="max-w-3xl mx-auto px-3 pb-2.5">
+      <div class="grid grid-cols-3 gap-1.5 bg-tg-card p-1 rounded-2xl border border-tg-border">
+        <button
+          type="button"
+          data-tab="hunt"
+          class="nav-tab-btn touch-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold text-center transition"
+        >
+          Главное / Добыча
+        </button>
+        <button
+          type="button"
+          data-tab="audit"
+          class="nav-tab-btn touch-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold text-center transition"
+        >
+          Расчёты и сверка
+        </button>
+        <button
+          type="button"
+          data-tab="guide"
+          class="nav-tab-btn touch-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold text-center transition"
+        >
+          Гайд / Поделиться
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <!-- Основной контент -->
+  <main id="appMain" class="flex-1 max-w-3xl w-full mx-auto px-3 pt-3 pb-24 space-y-3"></main>
+
+  <!-- Всплывающее уведомление -->
+  <div
+    id="toastContainer"
+    class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-opacity duration-200 opacity-0"
+  >
+    <div
+      id="toastText"
+      class="bg-slate-900/95 border border-sky-400/40 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-2xl shadow-xl"
+    ></div>
+  </div>
+
+  <!-- Модальное окно добавления машины -->
+  <div
+    id="addCarModal"
+    class="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-3"
+  >
+    <div class="bg-tg-card border border-tg-border rounded-2xl w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-tg-border flex items-center justify-between">
+        <h2 class="text-base font-extrabold text-white">Добавить машину / событие</h2>
+        <button
+          id="closeAddCarModalBtn"
+          type="button"
+          class="touch-btn text-tg-muted hover:text-white px-2.5 py-1 rounded-lg bg-tg-bg text-sm font-bold"
+        >
+          ✕
+        </button>
+      </div>
+
+      <form id="addCarForm" class="p-4 space-y-3 overflow-y-auto">
+        <div>
+          <label class="block text-xs font-semibold text-tg-muted mb-1">Название машины</label>
+          <input
+            id="newCarName"
+            type="text"
+            required
+            placeholder="Например: BMW M3 GTR или Koenigsegg Jesko"
+            class="w-full bg-tg-bg border border-tg-border rounded-xl px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-tg-accent"
+          />
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-xs font-semibold text-tg-muted mb-1">Дней в событии</label>
+            <select
+              id="newCarDays"
+              class="w-full bg-tg-bg border border-tg-border rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-tg-accent"
+            >
+              <option value="5">5 дней</option>
+              <option value="7" selected>7 дней</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-tg-muted mb-1">Цель по звёздам</label>
+            <select
+              id="newCarStars"
+              class="w-full bg-tg-bg border border-tg-border rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-tg-accent"
+            >
+              <option value="3">3★</option>
+              <option value="4" selected>4★</option>
+              <option value="5">5★</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-tg-muted mb-1">Базовый шаблон (из гайда)</label>
+          <select
+            id="newCarPreset"
+            class="w-full bg-tg-bg border border-tg-border rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-tg-accent"
+          >
+            <option value="street_5d">Стрит / Классика (5 дней, по типу Nissan 180SX)</option>
+            <option value="sport_7d" selected>Спорт / Супер / Гипер (7 дней, стандартный гайд)</option>
+            <option value="empty">Пустой шаблон (заполнить нормы вручную)</option>
+          </select>
+        </div>
+
+        <!-- Редактор необходимых деталей по гайду -->
+        <div class="bg-tg-bg/80 border border-tg-border rounded-2xl p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-white">Необходимые детали (по гайду)</span>
+            <span class="text-[11px] text-tg-muted">18 позиций (6 узлов × 3)</span>
+          </div>
+          <div id="newCarRequirementsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-52 overflow-y-auto pr-1"></div>
+        </div>
+
+        <div class="pt-1 flex items-center justify-end gap-2">
+          <button
+            id="cancelAddCarBtn"
+            type="button"
+            class="touch-btn px-4 py-2.5 rounded-xl bg-tg-bg border border-tg-border text-xs font-bold text-tg-muted hover:text-white"
+          >
+            Отмена
+          </button>
+          <button
+            type="submit"
+            class="touch-btn px-4 py-2.5 rounded-xl bg-tg-accent hover:bg-sky-300 text-slate-950 text-xs font-extrabold"
+          >
+            Создать машину
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // 1. СПРАВОЧНИК УЗЛОВ И 18 ДЕТАЛЕЙ (6 УЗЛОВ × 3 УРОВНЯ)
+      // =========================================================================
+      const SYSTEMS = [
+        { key: 'engine', name: 'Двигатель', short: 'Двиг.', badge: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
+        { key: 'turbo', name: 'Турбо', short: 'Турбо', badge: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
+        { key: 'transmission', name: 'Трансмиссия', short: 'КПП', badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
+        { key: 'wheels', name: 'Колёса', short: 'Колёса', badge: 'bg-sky-500/20 text-sky-300 border-sky-500/30' },
+        { key: 'ecu', name: 'ЭБУ', short: 'ЭБУ', badge: 'bg-violet-500/20 text-violet-300 border-violet-500/30' },
+        { key: 'nitro', name: 'Нитро', short: 'Нитро', badge: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' }
+      ];
+
+      const PARTS_CATALOG = [
+        // Двигатель
+        { id: 'eng_1', system: 'engine', tier: 1, tierLabel: 'Сегмент', name: 'Сегмент двигателя', aliases: ['сегмент двигателя', 'сегмент двиг', 'маховик'] },
+        { id: 'eng_2', system: 'engine', tier: 2, tierLabel: 'Компонент', name: 'Компонент двигателя', aliases: ['компонент двигателя', 'компонент двиг', 'впускной коллектор', 'коллектор'] },
+        { id: 'eng_3', system: 'engine', tier: 3, tierLabel: 'Переделка', name: 'Переделочник двигателя', aliases: ['переделочник двигателя', 'переделка двигателя', 'комплект двигателя'] },
+        // Турбо
+        { id: 'trb_1', system: 'turbo', tier: 1, tierLabel: 'Сегмент', name: 'Сегмент турбо', aliases: ['сегмент турбо', 'упорный стакан', 'стакан'] },
+        { id: 'trb_2', system: 'turbo', tier: 2, tierLabel: 'Компонент', name: 'Компонент турбо', aliases: ['компонент турбо', 'крыльчатка'] },
+        { id: 'trb_3', system: 'turbo', tier: 3, tierLabel: 'Переделка', name: 'Переделочник турбо', aliases: ['переделочник турбо', 'переделка турбо', 'комплект турбо'] },
+        // Трансмиссия
+        { id: 'trn_1', system: 'transmission', tier: 1, tierLabel: 'Сегмент', name: 'Сегмент трансмиссии', aliases: ['сегмент трансмиссии', 'сегмент кпп', 'входной вал', 'вал'] },
+        { id: 'trn_2', system: 'transmission', tier: 2, tierLabel: 'Компонент', name: 'Компонент трансмиссии', aliases: ['компонент трансмиссии', 'компонент кпп', 'диск сцепления', 'сцепление'] },
+        { id: 'trn_3', system: 'transmission', tier: 3, tierLabel: 'Переделка', name: 'Переделочник трансмиссии', aliases: ['переделочник трансмиссии', 'переделочник кпп', 'переделка кпп', 'комплект трансмиссии'] },
+        // Колёса
+        { id: 'whl_1', system: 'wheels', tier: 1, tierLabel: 'Сегмент', name: 'Сегмент колёс', aliases: ['сегмент колёс', 'сегмент колес', 'протектор'] },
+        { id: 'whl_2', system: 'wheels', tier: 2, tierLabel: 'Компонент', name: 'Компонент колёс', aliases: ['компонент колёс', 'компонент колес', 'тормозной диск'] },
+        { id: 'whl_3', system: 'wheels', tier: 3, tierLabel: 'Переделка', name: 'Переделочник колёс', aliases: ['переделочник колёс', 'переделочник колес', 'переделка колес', 'комплект колес'] },
+        // ЭБУ
+        { id: 'ecu_1', system: 'ecu', tier: 1, tierLabel: 'Сегмент', name: 'Сегмент ЭБУ', aliases: ['сегмент эбу', 'термодатчик', 'датчик'] },
+        { id: 'ecu_2', system: 'ecu', tier: 2, tierLabel: 'Компонент', name: 'Компонент ЭБУ', aliases: ['компонент эбу', 'жгут проводов', 'жгут'] },
+        { id: 'ecu_3', system: 'ecu', tier: 3, tierLabel: 'Переделка', name: 'Переделочник ЭБУ', aliases: ['переделочник эбу', 'переделка эбу', 'комплект эбу'] },
+        // Нитро
+        { id: 'nos_1', system: 'nitro', tier: 1, tierLabel: 'Сегмент', name: 'Сегмент нитро', aliases: ['сегмент нитро', 'клапан'] },
+        { id: 'nos_2', system: 'nitro', tier: 2, tierLabel: 'Компонент', name: 'Компонент нитро', aliases: ['компонент нитро', 'воздухозаборник'] },
+        { id: 'nos_3', system: 'nitro', tier: 3, tierLabel: 'Переделка', name: 'Переделочник нитро', aliases: ['переделочник нитро', 'переделка нитро', 'комплект нитро'] }
+      ];
+
+      const PARTS_BY_ID = Object.fromEntries(PARTS_CATALOG.map((p) => [p.id, p]));
+      const SYSTEMS_BY_KEY = Object.fromEntries(SYSTEMS.map((s) => [s.key, s]));
+
+      const DEFAULT_EVENT_COUNTS_BY_DAYS = {
+        5: { 1: 5, 2: 7, 3: 9, 4: 14, 5: 16 },
+        7: { 1: 5, 2: 6, 3: 7, 4: 9, 5: 10, 6: 14, 7: 16 }
+      };
+
+      function emptyPartMap(defaultValue = 0) {
+        const res = {};
+        for (const p of PARTS_CATALOG) {
+          res[p.id] = defaultValue;
+        }
+        return res;
+      }
+
+      function clonePartMap(src, fallback = 0) {
+        const res = emptyPartMap(fallback);
+        if (!src || typeof src !== 'object') return res;
+        for (const p of PARTS_CATALOG) {
+          if (src[p.id] !== undefined && src[p.id] !== null) {
+            res[p.id] = Number(src[p.id]) || 0;
+          }
+        }
+        return res;
+      }
+
+      function formatNowStamp() {
+        const d = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function buildDefaultSubEventsForCar(days, explicitCounts = {}) {
+        const res = {};
+        const fallbackMap = DEFAULT_EVENT_COUNTS_BY_DAYS[days] || DEFAULT_EVENT_COUNTS_BY_DAYS[7];
+        for (let d = 1; d <= days; d++) {
+          const count = Number(explicitCounts[d] || fallbackMap[d] || 6);
+          const list = [];
+          for (let i = 1; i <= count; i++) {
+            list.push({
+              num: i,
+              title: `Событие ${i}`,
+              partId: null
+            });
+          }
+          res[d] = list;
+        }
+        return res;
+      }
+
+      function createDefaultUpgradeStages(days) {
+        const total = days === 5 ? 4 : 6;
+        const stages = [];
+        for (let i = 1; i <= total; i++) {
+          stages.push({
+            id: `stage_${i}`,
+            label: `Ап ${i}`,
+            note: i === 1 ? 'Базовый апгрейд (День 1–2)' : i === total ? 'Финальный PR-порог' : `Промежуточный этап ${i}`,
+            parts: emptyPartMap(0)
+          });
+        }
+        return stages;
+      }
+
+      function buildPresetRequirements(preset) {
+        const r3 = emptyPartMap(0);
+        const r4 = emptyPartMap(0);
+        const r5 = emptyPartMap(0);
+        if (preset === 'empty') {
+          return { '3': r3, '4': r4, '5': r5 };
+        }
+        if (preset === 'street_5d') {
+          Object.assign(r3, {
+            eng_1: 3, eng_2: 2,
+            trb_1: 3, trb_2: 2,
+            trn_1: 3, trn_2: 1,
+            whl_1: 3, whl_2: 1,
+            ecu_1: 2, ecu_2: 1,
+            nos_1: 2, nos_2: 1
+          });
+          Object.assign(r4, {
+            eng_1: 5, eng_2: 4,
+            trb_1: 5, trb_2: 4,
+            trn_1: 4, trn_2: 3, trn_3: 1,
+            whl_1: 4, whl_2: 3, whl_3: 1,
+            ecu_1: 4, ecu_2: 2,
+            nos_1: 4, nos_2: 3, nos_3: 1
+          });
+          Object.assign(r5, {
+            eng_1: 7, eng_2: 6, eng_3: 1,
+            trb_1: 7, trb_2: 6, trb_3: 1,
+            trn_1: 6, trn_2: 5, trn_3: 1,
+            whl_1: 6, whl_2: 5, whl_3: 1,
+            ecu_1: 6, ecu_2: 4, ecu_3: 1,
+            nos_1: 6, nos_2: 5, nos_3: 1
+          });
+          return { '3': r3, '4': r4, '5': r5 };
+        }
+        // sport_7d
+        Object.assign(r3, {
+          eng_1: 4, eng_2: 2,
+          trb_1: 4, trb_2: 2,
+          trn_1: 3, trn_2: 2,
+          whl_1: 3, whl_2: 2,
+          ecu_1: 3, ecu_2: 1,
+          nos_1: 3, nos_2: 1
+        });
+        Object.assign(r4, {
+          eng_1: 6, eng_2: 4, eng_3: 1,
+          trb_1: 6, trb_2: 4, trb_3: 1,
+          trn_1: 5, trn_2: 3, trn_3: 1,
+          whl_1: 5, whl_2: 3, whl_3: 1,
+          ecu_1: 4, ecu_2: 3,
+          nos_1: 4, nos_2: 3
+        });
+        Object.assign(r5, {
+          eng_1: 9, eng_2: 7, eng_3: 1,
+          trb_1: 9, trb_2: 7, trb_3: 1,
+          trn_1: 7, trn_2: 5, trn_3: 1,
+          whl_1: 7, whl_2: 5, whl_3: 1,
+          ecu_1: 6, ecu_2: 4, ecu_3: 1,
+          nos_1: 6, nos_2: 4, nos_3: 1
+        });
+        return { '3': r3, '4': r4, '5': r5 };
+      }
+
+      // =========================================================================
+      // 2. НАЧАЛЬНЫЕ ДАННЫЕ ПО МАШИНАМ (NISSAN 180SX + ПОПУЛЯРНЫЕ СОБЫТИЯ)
+      // =========================================================================
+      function createInitialCars() {
+        const nissanSubEvents = buildDefaultSubEventsForCar(5, { 1: 5, 2: 7, 3: 9, 4: 14, 5: 16 });
+        const nissanReqs = buildPresetRequirements('street_5d');
+        const nissanStages = createDefaultUpgradeStages(5);
+        nissanStages[0].parts = clonePartMap({ eng_1: 2, trb_1: 2, trn_1: 1, whl_1: 1 }, 0);
+        nissanStages[1].parts = clonePartMap({ eng_1: 2, eng_2: 2, trb_1: 2, trb_2: 2, ecu_1: 2, nos_1: 2 }, 0);
+        nissanStages[2].parts = clonePartMap({ trn_1: 2, trn_2: 2, trn_3: 1, whl_1: 2, whl_2: 2, whl_3: 1 }, 0);
+        nissanStages[3].parts = clonePartMap({ eng_1: 1, eng_2: 2, trb_1: 1, trb_2: 2, nos_1: 2, nos_2: 3, nos_3: 1, ecu_1: 2, ecu_2: 2 }, 0);
+
+        const bmwReqs = buildPresetRequirements('sport_7d');
+        const bmwSubEvents = buildDefaultSubEventsForCar(7);
+        bmwSubEvents[1][1].partId = 'eng_1';
+        bmwSubEvents[1][3].partId = 'trb_1';
+        bmwSubEvents[2][1].partId = 'trn_1';
+        bmwSubEvents[2][4].partId = 'whl_1';
+
+        return [
+          {
+            id: 'nissan_180sx',
+            name: 'Nissan 180SX Type X',
+            days: 5,
+            targetStars: 4,
+            requirementsByStars: nissanReqs,
+            dailySubEvents: nissanSubEvents,
+            dailyFixedDrops: {
+              1: clonePartMap({ eng_1: 1, trb_1: 1 }, 0),
+              2: clonePartMap({ trn_1: 1, whl_1: 1, ecu_1: 1 }, 0),
+              3: clonePartMap({ eng_2: 1, trb_2: 1, nos_1: 1 }, 0),
+              4: clonePartMap({ trn_2: 1, whl_2: 1, ecu_2: 1 }, 0),
+              5: clonePartMap({ eng_2: 1, trb_2: 1, nos_2: 1 }, 0)
+            },
+            upgradeStages: nissanStages
+          },
+          {
+            id: 'bmw_m3_gtr',
+            name: 'BMW M3 GTR',
+            days: 7,
+            targetStars: 5,
+            requirementsByStars: bmwReqs,
+            dailySubEvents: bmwSubEvents,
+            dailyFixedDrops: {
+              1: clonePartMap({ eng_1: 1, trb_1: 1 }, 0),
+              2: clonePartMap({ trn_1: 1, whl_1: 1 }, 0),
+              3: clonePartMap({ ecu_1: 1, nos_1: 1, eng_2: 1 }, 0),
+              4: clonePartMap({ trb_2: 1, trn_2: 1, whl_2: 1 }, 0),
+              5: clonePartMap({ ecu_2: 1, nos_2: 1, eng_2: 1 }, 0),
+              6: clonePartMap({ trb_2: 1, trn_2: 1, whl_2: 1 }, 0),
+              7: clonePartMap({ eng_2: 1, trb_2: 1, nos_2: 1 }, 0)
+            },
+            upgradeStages: createDefaultUpgradeStages(7)
+          }
+        ];
+      }
+
+      // =========================================================================
+      // 3. СОСТОЯНИЕ И LOCALSTORAGE (С ПРИВЯЗКОЙ К TELEGRAM USER ID)
+      // =========================================================================
+      function detectTelegramUserId() {
+        try {
+          if (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe && window.Telegram.WebApp.initDataUnsafe.user) {
+            return String(window.Telegram.WebApp.initDataUnsafe.user.id);
+          }
+        } catch (_) {}
+        return 'local_player';
+      }
+
+      const TELEGRAM_USER_ID = detectTelegramUserId();
+      const STORAGE_KEY = `nfs_nl_assistant_v3_${TELEGRAM_USER_ID}`;
+
+      function createEmptyCarProgress(car) {
+        return {
+          targetStars: car.targetStars || 4,
+          selectedDay: 1,
+          selectedStageId: (car.upgradeStages && car.upgradeStages[0] && car.upgradeStages[0].id) || 'stage_1',
+          loggedParts: emptyPartMap(0),
+          warehouseStock: emptyPartMap(0),
+          checkedConversions: {},
+          completedDays: {},
+          completedSubEvents: {},
+          actionHistory: [],
+          upgradeStages: JSON.parse(JSON.stringify(car.upgradeStages || createDefaultUpgradeStages(car.days || 5)))
+        };
+      }
+
+      function loadState() {
+        const fallbackCars = createInitialCars();
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) {
+            return {
+              userId: TELEGRAM_USER_ID,
+              adminMode: false,
+              selectedCarId: fallbackCars[0].id,
+              editedCarIds: [fallbackCars[0].id],
+              activeTab: 'hunt',
+              conversionsExpanded: false,
+              dailyDropsExpanded: false,
+              cars: fallbackCars,
+              progressByCar: {
+                [fallbackCars[0].id]: createEmptyCarProgress(fallbackCars[0])
+              }
+            };
+          }
+          const parsed = JSON.parse(raw);
+          const cars = Array.isArray(parsed.cars) && parsed.cars.length ? parsed.cars : fallbackCars;
+          const selectedCarId = cars.some((c) => c.id === parsed.selectedCarId) ? parsed.selectedCarId : cars[0].id;
+          const editedCarIds = Array.isArray(parsed.editedCarIds)
+            ? parsed.editedCarIds.filter((id) => cars.some((c) => c.id === id))
+            : [selectedCarId];
+          if (!editedCarIds.includes(selectedCarId)) editedCarIds.unshift(selectedCarId);
+
+          const progressByCar = parsed.progressByCar && typeof parsed.progressByCar === 'object' ? parsed.progressByCar : {};
+          for (const c of cars) {
+            if (!progressByCar[c.id]) {
+              progressByCar[c.id] = createEmptyCarProgress(c);
+            } else {
+              const p = progressByCar[c.id];
+              p.loggedParts = clonePartMap(p.loggedParts, 0);
+              p.warehouseStock = clonePartMap(p.warehouseStock, 0);
+              p.checkedConversions = p.checkedConversions && typeof p.checkedConversions === 'object' ? p.checkedConversions : {};
+              p.completedDays = p.completedDays && typeof p.completedDays === 'object' ? p.completedDays : {};
+              p.completedSubEvents = p.completedSubEvents && typeof p.completedSubEvents === 'object' ? p.completedSubEvents : {};
+              p.actionHistory = Array.isArray(p.actionHistory) ? p.actionHistory : [];
+              if (!Array.isArray(p.upgradeStages) || !p.upgradeStages.length) {
+                p.upgradeStages = createDefaultUpgradeStages(c.days || 5);
+              }
+            }
+          }
+
+          return {
+            userId: TELEGRAM_USER_ID,
+            adminMode: Boolean(parsed.adminMode),
+            selectedCarId,
+            editedCarIds,
+            activeTab: ['hunt', 'audit', 'guide'].includes(parsed.activeTab) ? parsed.activeTab : 'hunt',
+            conversionsExpanded: Boolean(parsed.conversionsExpanded),
+            dailyDropsExpanded: Boolean(parsed.dailyDropsExpanded),
+            cars,
+            progressByCar
+          };
+        } catch (_) {
+          return {
+            userId: TELEGRAM_USER_ID,
+            adminMode: false,
+            selectedCarId: fallbackCars[0].id,
+            editedCarIds: [fallbackCars[0].id],
+            activeTab: 'hunt',
+            conversionsExpanded: false,
+            dailyDropsExpanded: false,
+            cars: fallbackCars,
+            progressByCar: {
+              [fallbackCars[0].id]: createEmptyCarProgress(fallbackCars[0])
+            }
+          };
+        }
+      }
+
+      let state = loadState();
+      let pendingParsedGuide = null;
+      let saveTimer = null;
+
+      function scheduleSave() {
+        const badge = document.getElementById('saveBadge');
+        if (badge) {
+          badge.textContent = 'Сохранение...';
+          badge.className = 'text-[11px] font-medium px-2 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/25 hidden sm:inline-block';
+        }
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            if (badge) {
+              badge.textContent = 'Сохранено';
+              badge.className = 'text-[11px] font-medium px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 hidden sm:inline-block';
+            }
+          } catch (_) {}
+        }, 120);
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const box = document.getElementById('toastContainer');
+        const txt = document.getElementById('toastText');
+        if (!box || !txt) return;
+        txt.textContent = msg;
+        box.classList.remove('opacity-0');
+        box.classList.add('opacity-100');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          box.classList.remove('opacity-100');
+          box.classList.add('opacity-0');
+        }, 2200);
+      }
+
+      function markCarEdited(carId) {
+        if (!state.editedCarIds.includes(carId)) {
+          state.editedCarIds.unshift(carId);
+        }
+      }
+
+      function pushHistory(prog, text) {
+        if (!Array.isArray(prog.actionHistory)) prog.actionHistory = [];
+        prog.actionHistory.unshift({
+          stamp: formatNowStamp(),
+          text
+        });
+        if (prog.actionHistory.length > 60) {
+          prog.actionHistory.length = 60;
+        }
+      }
+
+      function getCurrentCar() {
+        return state.cars.find((c) => c.id === state.selectedCarId) || state.cars[0];
+      }
+
+      function getCurrentProgress() {
+        const car = getCurrentCar();
+        if (!state.progressByCar[car.id]) {
+          state.progressByCar[car.id] = createEmptyCarProgress(car);
+        }
+        return state.progressByCar[car.id];
+      }
+
+      function getCarDailySubEvents(car) {
+        if (!car.dailySubEvents || typeof car.dailySubEvents !== 'object') {
+          car.dailySubEvents = buildDefaultSubEventsForCar(car.days || 5);
+        }
+        for (let d = 1; d <= (car.days || 5); d++) {
+          if (!Array.isArray(car.dailySubEvents[d]) || !car.dailySubEvents[d].length) {
+            const def = buildDefaultSubEventsForCar(car.days || 5);
+            car.dailySubEvents[d] = def[d];
+          }
+        }
+        return car.dailySubEvents;
+      }
+
+      // =========================================================================
+      // 4. РАСЧЁТЫ ПОТРЕБНОСТИ, ФИКСОВ И ОСТАТКА ДОБЫЧИ
+      // =========================================================================
+      function computeEventStats(car, prog) {
+        const starsKey = String(prog.targetStars || car.targetStars || 4);
+        const guideNeeds = clonePartMap(
+          (car.requirementsByStars && car.requirementsByStars[starsKey]) || {},
+          0
+        );
+
+        const subEventsMap = getCarDailySubEvents(car);
+        const fixedTotal = emptyPartMap(0);
+        const fixedReceived = emptyPartMap(0);
+
+        for (let d = 1; d <= (car.days || 5); d++) {
+          const dayEvents = subEventsMap[d] || [];
+          const hasExplicitPartBindings = dayEvents.some((ev) => Boolean(ev.partId));
+          const completedCount = Number(prog.completedSubEvents[d] || 0);
+          const isFullDayDone = Boolean(prog.completedDays[d]) || completedCount >= dayEvents.length;
+
+          if (hasExplicitPartBindings) {
+            dayEvents.forEach((ev, idx) => {
+              if (!ev.partId) return;
+              fixedTotal[ev.partId] = (fixedTotal[ev.partId] || 0) + 1;
+              if (isFullDayDone || idx + 1 <= completedCount) {
+                fixedReceived[ev.partId] = (fixedReceived[ev.partId] || 0) + 1;
+              }
+            });
+          } else {
+            const dayDrop = (car.dailyFixedDrops && car.dailyFixedDrops[d]) || {};
+            for (const p of PARTS_CATALOG) {
+              const qty = Number(dayDrop[p.id] || 0);
+              if (qty > 0) {
+                fixedTotal[p.id] += qty;
+                if (isFullDayDone) {
+                  fixedReceived[p.id] += qty;
+                }
+              }
+            }
+          }
+        }
+
+        // Важно: в гайдах указано именно сколько нужно зафармить/докупить (guideNeeds).
+        // Фиксы не вычитаются из guideNeeds, а используются для сверки и добивания пропущенного.
+        const items = PARTS_CATALOG.map((part) => {
+          const neededToFarm = Number(guideNeeds[part.id] || 0);
+          const logged = Number(prog.loggedParts[part.id] || 0);
+          const stock = Number(prog.warehouseStock[part.id] || 0);
+          const remainingToHunt = Math.max(0, neededToFarm - logged);
+          const fixTot = Number(fixedTotal[part.id] || 0);
+          const fixRec = Number(fixedReceived[part.id] || 0);
+
+          return {
+            part,
+            system: SYSTEMS_BY_KEY[part.system],
+            neededToFarm,
+            logged,
+            stock,
+            remainingToHunt,
+            fixedTotal: fixTot,
+            fixedReceived: fixRec
+          };
+        });
+
+        const totalNeededToFarm = items.reduce((acc, it) => acc + it.neededToFarm, 0);
+        const totalLogged = items.reduce((acc, it) => acc + Math.min(it.logged, it.neededToFarm), 0);
+        const totalRemaining = items.reduce((acc, it) => acc + it.remainingToHunt, 0);
+        const progressPercent = totalNeededToFarm > 0
+          ? Math.min(100, Math.round((totalLogged / totalNeededToFarm) * 100))
+          : 100;
+
+        return {
+          starsKey,
+          items,
+          totalNeededToFarm,
+          totalLogged,
+          totalRemaining,
+          progressPercent
+        };
+      }
+
+      // =========================================================================
+      // 5. ОТРИСОВКА ШАПКИ, ПЕРЕКЛЮЧАТЕЛЯ КАМПАНИЙ И ВКЛАДОК
+      // =========================================================================
+      function renderHeaderAndNav() {
+        const carSelect = document.getElementById('carSelect');
+        if (carSelect) {
+          carSelect.innerHTML = state.cars
+            .map((c) => `<option value="${escapeHtml(c.id)}" ${c.id === state.selectedCarId ? 'selected' : ''}>${escapeHtml(c.name)} (${c.days}д)</option>`)
+            .join('');
+        }
+
+        // Сверху отображаем только те машины, которые пользователь редактировал / запускал
+        const campaignsBar = document.getElementById('editedCampaignsBar');
+        if (campaignsBar) {
+          const editedCars = state.editedCarIds
+            .map((id) => state.cars.find((c) => c.id === id))
+            .filter(Boolean);
+
+          if (editedCars.length <= 1) {
+            campaignsBar.innerHTML = '';
+          } else {
+            campaignsBar.innerHTML = `
+              <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span class="text-[10px] uppercase tracking-wider text-tg-muted font-bold shrink-0">Мои события:</span>
+                ${editedCars.map((c) => {
+                  const isActive = c.id === state.selectedCarId;
+                  const p = state.progressByCar[c.id] || createEmptyCarProgress(c);
+                  const st = computeEventStats(c, p);
+                  return `
+                    <button
+                      type="button"
+                      data-switch-car="${escapeHtml(c.id)}"
+                      class="switch-car-chip touch-btn shrink-0 px-2.5 py-1 rounded-xl text-xs font-bold border flex items-center gap-1.5 ${
+                        isActive
+                          ? 'bg-tg-accent text-slate-950 border-tg-accent'
+                          : 'bg-tg-card text-slate-200 border-tg-border hover:bg-tg-cardHover'
+                      }"
+                    >
+                      <span class="truncate max-w-[130px]">${escapeHtml(c.name)}</span>
+                      <span class="text-[10px] font-extrabold ${isActive ? 'text-slate-900' : 'text-sky-300'}">${st.progressPercent}%</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            `;
+          }
+        }
+
+        document.querySelectorAll('.nav-tab-btn').forEach((btn) => {
+          const tab = btn.getAttribute('data-tab');
+          const active = tab === state.activeTab;
+          btn.className = `nav-tab-btn touch-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold text-center transition ${
+            active
+              ? 'bg-tg-accent text-slate-950 shadow'
+              : 'text-tg-muted hover:text-white'
+          }`;
+        });
+      }
+
+      // =========================================================================
+      // 6. ВКЛАДКА 1: ГЛАВНОЕ / ДОБЫЧА
+      // =========================================================================
+      function renderHuntView(car, prog, stats) {
+        // Переделочники для выбранного события (включая уже отмеченные галочкой)
+        const conversionItems = stats.items.filter(
+          (it) => it.part.tier === 3 && (it.neededToFarm > 0 || Boolean(prog.checkedConversions[it.part.id]))
+        );
+        const checkedConvCount = conversionItems.filter((it) => Boolean(prog.checkedConversions[it.part.id])).length;
+
+        // Обычные детали (Сегменты и Компоненты), которые ещё осталось добыть (remainingToHunt > 0)
+        const huntList = stats.items
+          .filter((it) => it.part.tier !== 3 && it.remainingToHunt > 0)
+          .sort((a, b) => {
+            if (b.remainingToHunt !== a.remainingToHunt) return b.remainingToHunt - a.remainingToHunt;
+            if (a.part.tier !== b.part.tier) return a.part.tier - b.part.tier;
+            return a.part.name.localeCompare(b.part.name, 'ru');
+          });
+
+        // Сводка фиксов по дням (для сверки и добивания пропусков)
+        const fixedList = stats.items.filter((it) => it.fixedTotal > 0);
+
+        return `
+          <!-- Верхняя карточка прогресса и выбора цели звёзд -->
+          <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="text-xs text-tg-muted font-medium">Прогресс фарма по гайду</div>
+                <div class="text-lg font-extrabold text-white leading-tight">
+                  Осталось добыть: <span class="text-tg-accent">${stats.totalRemaining}</span>
+                  <span class="text-xs font-semibold text-tg-muted">из ${stats.totalNeededToFarm}</span>
+                </div>
+              </div>
+              <div class="flex items-center gap-1 bg-tg-bg p-1 rounded-xl border border-tg-border">
+                ${[3, 4, 5].map((star) => `
+                  <button
+                    type="button"
+                    data-star="${star}"
+                    class="star-target-btn touch-btn px-2.5 py-1 rounded-lg text-xs font-extrabold ${
+                      Number(prog.targetStars) === star
+                        ? 'bg-tg-accent text-slate-950'
+                        : 'text-tg-muted hover:text-white'
+                    }"
+                  >
+                    ${star}★
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="w-full h-2.5 bg-tg-bg rounded-full overflow-hidden border border-tg-border/60">
+              <div
+                class="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-300"
+                style="width: ${stats.progressPercent}%"
+              ></div>
+            </div>
+
+            <div class="flex items-center justify-between text-[11px] text-tg-muted">
+              <span>Добыто: <b class="text-white">${stats.totalLogged}</b> шт.</span>
+              <span>Готовность: <b class="text-emerald-300">${stats.progressPercent}%</b></span>
+            </div>
+          </section>
+
+          <!-- Компактная сворачиваемая плашка переделочников -->
+          ${conversionItems.length > 0 ? `
+            <section class="bg-amber-500/10 border border-amber-400/35 rounded-2xl overflow-hidden">
+              <button
+                id="toggleConversionsBtn"
+                type="button"
+                class="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left"
+              >
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-extrabold text-amber-200">Переделочники (только магазин)</span>
+                  <span class="px-2 py-0.5 rounded-lg text-xs font-extrabold ${
+                    checkedConvCount >= conversionItems.length
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'bg-amber-400/20 text-amber-200'
+                  }">
+                    ${checkedConvCount}/${conversionItems.length}
+                  </span>
+                </div>
+                <span class="text-xs font-bold text-amber-200">
+                  ${state.conversionsExpanded ? 'Свернуть ▲' : 'Развернуть ▼'}
+                </span>
+              </button>
+
+              ${state.conversionsExpanded ? `
+                <div class="px-3 pb-3 pt-1 border-t border-amber-400/20 flex flex-wrap gap-2">
+                  ${conversionItems.map((it) => {
+                    const isChecked = Boolean(prog.checkedConversions[it.part.id]);
+                    return `
+                      <button
+                        type="button"
+                        data-conv-id="${it.part.id}"
+                        class="conv-check-btn touch-btn px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 ${
+                          isChecked
+                            ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
+                            : 'bg-tg-bg border-tg-border text-white hover:border-amber-400/50'
+                        }"
+                      >
+                        <span class="w-4 h-4 rounded flex items-center justify-center text-[11px] font-extrabold ${
+                          isChecked ? 'bg-emerald-400 text-slate-950' : 'border border-slate-500 text-transparent'
+                        }">✓</span>
+                        <span>${escapeHtml(it.system.name)}</span>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              ` : ''}
+            </section>
+          ` : ''}
+
+          <!-- Сворачиваемая сверка фиксированных наград по дням -->
+          ${fixedList.length > 0 ? `
+            <section class="bg-tg-card border border-tg-border rounded-2xl overflow-hidden">
+              <button
+                id="toggleDailyDropsBtn"
+                type="button"
+                class="w-full px-3 py-2 flex items-center justify-between gap-2 text-left"
+              >
+                <span class="text-xs font-bold text-tg-muted">
+                  Фикс-награды из гонок (для сверки и добивания пропусков)
+                </span>
+                <span class="text-xs font-bold text-tg-accent">
+                  ${state.dailyDropsExpanded ? 'Скрыть ▲' : 'Показать ▼'}
+                </span>
+              </button>
+              ${state.dailyDropsExpanded ? `
+                <div class="px-3 pb-3 pt-1 border-t border-tg-border/70 grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  ${fixedList.map((it) => `
+                    <div class="bg-tg-bg/80 border border-tg-border/70 rounded-xl px-2.5 py-1.5 flex items-center justify-between text-xs">
+                      <span class="truncate text-slate-200">${escapeHtml(it.part.name)}</span>
+                      <span class="font-extrabold text-sky-300 ml-1.5 shrink-0">${it.fixedReceived}/${it.fixedTotal}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : ''}
+            </section>
+          ` : ''}
+
+          <!-- Список приоритетов фарма (осталось добыть > 0) -->
+          <section class="space-y-2">
+            <div class="flex items-center justify-between px-0.5">
+              <h2 class="text-xs uppercase tracking-wider font-extrabold text-tg-muted">
+                Приоритет добычи (${huntList.length})
+              </h2>
+              <span class="text-[11px] text-tg-muted">Сортировка: по остатку</span>
+            </div>
+
+            ${huntList.length === 0 ? `
+              <div class="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-4 text-center space-y-1">
+                <div class="text-sm font-extrabold text-emerald-300">Все детали для цели ${prog.targetStars}★ добыты!</div>
+                <div class="text-xs text-tg-muted">Завершённые детали скрыты, чтобы не загромождать экран.</div>
+              </div>
+            ` : huntList.map((it) => `
+              <div class="bg-tg-card border border-tg-border rounded-2xl p-3 flex items-center justify-between gap-2.5">
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-md border ${it.system.badge}">
+                      ${escapeHtml(it.system.short)}
+                    </span>
+                    <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-tg-bg text-tg-muted border border-tg-border">
+                      ${escapeHtml(it.part.tierLabel)}
+                    </span>
+                    ${it.fixedTotal > 0 ? `
+                      <span class="text-[10px] font-semibold text-sky-300">
+                        Фикс: ${it.fixedReceived}/${it.fixedTotal}
+                      </span>
+                    ` : ''}
+                  </div>
+                  <div class="text-sm font-extrabold text-white mt-1 truncate">
+                    ${escapeHtml(it.part.name)}
+                  </div>
+                  <div class="text-xs text-tg-muted mt-0.5">
+                    Добыто <b class="text-white">${it.logged}</b> из <b class="text-white">${it.neededToFarm}</b>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-2 shrink-0">
+                  <div class="text-right mr-1">
+                    <div class="text-[10px] uppercase text-tg-muted font-bold">Осталось</div>
+                    <div class="text-lg font-extrabold text-tg-accent leading-none">${it.remainingToHunt}</div>
+                  </div>
+                  <button
+                    type="button"
+                    data-hunt-dec="${it.part.id}"
+                    aria-label="Уменьшить"
+                    class="hunt-dec-btn touch-btn w-10 h-10 rounded-xl bg-tg-bg hover:bg-slate-800 border border-tg-border text-slate-300 font-extrabold text-base flex items-center justify-center"
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    data-hunt-inc="${it.part.id}"
+                    aria-label="Добавить добытую деталь"
+                    class="hunt-inc-btn touch-btn px-3.5 h-10 rounded-xl bg-tg-accent hover:bg-sky-300 text-slate-950 font-extrabold text-sm flex items-center justify-center shadow"
+                  >
+                    +1
+                  </button>
+                </div>
+              </div>
+            `).join('')}
+          </section>
+        `;
+      }
+
+      // =========================================================================
+      // 7. ВКЛАДКА 2: РАСЧЁТЫ И СВЕРКА (ЗАКЛАДКИ АП 1 … АП N + 6 УЗЛОВ × 3 ДЕТАЛИ)
+      // =========================================================================
+      function renderAuditView(car, prog) {
+        const stages = prog.upgradeStages || [];
+        const activeStage = stages.find((s) => s.id === prog.selectedStageId) || stages[0];
+
+        return `
+          <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h1 class="text-base font-extrabold text-white">Этапы апгрейда и сверка склада</h1>
+                <p class="text-[11px] text-tg-muted">Закладки апов по 6 узлам (Сегмент / Компонент / Переделка)</p>
+              </div>
+              <button
+                id="syncStockFromLoggedBtn"
+                type="button"
+                class="touch-btn px-2.5 py-1.5 rounded-xl bg-tg-bg hover:bg-slate-800 border border-tg-border text-[11px] font-bold text-sky-300 shrink-0"
+              >
+                Синхр. с добычей
+              </button>
+            </div>
+
+            <!-- Закладки этапов Ап 1 ... Ап N -->
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              ${stages.map((st) => {
+                const isSel = activeStage && st.id === activeStage.id;
+                const stageSum = PARTS_CATALOG.reduce((acc, p) => acc + (Number(st.parts[p.id]) || 0), 0);
+                return `
+                  <button
+                    type="button"
+                    data-stage-id="${escapeHtml(st.id)}"
+                    class="stage-tab-btn touch-btn shrink-0 px-3 py-2 rounded-xl text-xs font-extrabold border ${
+                      isSel
+                        ? 'bg-tg-accent text-slate-950 border-tg-accent'
+                        : 'bg-tg-bg text-slate-200 border-tg-border hover:bg-tg-cardHover'
+                    }"
+                  >
+                    ${escapeHtml(st.label)} <span class="opacity-75">(${stageSum})</span>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+
+            ${activeStage ? `
+              <div class="bg-tg-bg/80 border border-tg-border rounded-xl px-3 py-2 flex items-center justify-between text-xs">
+                <span class="text-tg-muted">${escapeHtml(activeStage.note || activeStage.label)}</span>
+                <span class="font-bold text-white">
+                  Рецепт этапа: <b class="text-tg-accent">${PARTS_CATALOG.reduce((acc, p) => acc + (Number(activeStage.parts[p.id]) || 0), 0)}</b> шт.
+                </span>
+              </div>
+            ` : ''}
+          </section>
+
+          <!-- 6 карточек узлов по 3 детали в каждой -->
+          <section class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            ${SYSTEMS.map((sys) => {
+              const sysParts = PARTS_CATALOG.filter((p) => p.system === sys.key);
+              const stageSysCount = activeStage
+                ? sysParts.reduce((acc, p) => acc + (Number(activeStage.parts[p.id]) || 0), 0)
+                : 0;
+
+              return `
+                <div class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                      <span class="text-xs font-extrabold px-2 py-0.5 rounded-lg border ${sys.badge}">
+                        ${escapeHtml(sys.name)}
+                      </span>
+                      <span class="text-[11px] text-tg-muted">На этап: <b class="text-white">${stageSysCount}</b></span>
+                    </div>
+                    <button
+                      type="button"
+                      data-stage-sys-fill="${sys.key}"
+                      class="stage-sys-fill-btn touch-btn text-[11px] font-bold px-2 py-1 rounded-lg bg-tg-bg hover:bg-slate-800 border border-tg-border text-sky-300"
+                      title="Добавить по 1 сегменту и компоненту в рецепт этапа"
+                    >
+                      +1 С/К
+                    </button>
+                  </div>
+
+                  <div class="space-y-1.5">
+                    ${sysParts.map((part) => {
+                      const stageNeed = activeStage ? Number(activeStage.parts[part.id] || 0) : 0;
+                      const inStock = Number(prog.warehouseStock[part.id] || 0);
+                      const diff = inStock - stageNeed;
+                      return `
+                        <div class="bg-tg-bg/90 border border-tg-border/80 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2">
+                          <div class="min-w-0">
+                            <div class="text-xs font-bold text-white truncate">${escapeHtml(part.name)}</div>
+                            <div class="text-[10px] text-tg-muted">
+                              ${escapeHtml(part.tierLabel)} • На складе: <b class="${diff >= 0 && stageNeed > 0 ? 'text-emerald-300' : 'text-white'}">${inStock}</b>
+                            </div>
+                          </div>
+
+                          <div class="flex items-center gap-1.5 shrink-0">
+                            <!-- Рецепт этапа -->
+                            <div class="flex items-center bg-tg-card border border-tg-border rounded-lg">
+                              <button
+                                type="button"
+                                data-audit-target="stage"
+                                data-part-id="${part.id}"
+                                data-delta="-1"
+                                class="audit-step-btn touch-btn w-7 h-7 text-xs font-extrabold text-tg-muted hover:text-white"
+                              >−</button>
+                              <span class="w-6 text-center text-xs font-extrabold text-tg-accent" title="Нужно на этап">${stageNeed}</span>
+                              <button
+                                type="button"
+                                data-audit-target="stage"
+                                data-part-id="${part.id}"
+                                data-delta="1"
+                                class="audit-step-btn touch-btn w-7 h-7 text-xs font-extrabold text-tg-muted hover:text-white"
+                              >+</button>
+                            </div>
+
+                            <!-- Склад -->
+                            <div class="flex items-center bg-tg-card border border-tg-border rounded-lg">
+                              <button
+                                type="button"
+                                data-audit-target="stock"
+                                data-part-id="${part.id}"
+                                data-delta="-1"
+                                class="audit-step-btn touch-btn w-7 h-7 text-xs font-extrabold text-slate-400 hover:text-white"
+                              >−</button>
+                              <span class="w-6 text-center text-xs font-extrabold text-emerald-300" title="Факт на складе">${inStock}</span>
+                              <button
+                                type="button"
+                                data-audit-target="stock"
+                                data-part-id="${part.id}"
+                                data-delta="1"
+                                class="audit-step-btn touch-btn w-7 h-7 text-xs font-extrabold text-slate-400 hover:text-white"
+                              >+</button>
+                            </div>
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </section>
+        `;
+      }
+
+      // =========================================================================
+      // 8. ПАРСЕР ГАЙДА (ТЕКСТ / HTML С NFS-NL.RU ИЛИ JSON-ПАКЕТ)
+      // =========================================================================
+      function resolvePartIdByName(rawName) {
+        const clean = String(rawName || '')
+          .toLowerCase()
+          .replace(/ё/g, 'е')
+          .replace(/[^a-zа-я0-9\s]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!clean) return null;
+
+        for (const part of PARTS_CATALOG) {
+          const pName = part.name.toLowerCase().replace(/ё/g, 'е');
+          if (clean.includes(pName)) return part.id;
+          for (const al of part.aliases || []) {
+            if (clean.includes(al.replace(/ё/g, 'е'))) return part.id;
+          }
+        }
+        return null;
+      }
+
+      function parseForumGuideText(rawText, currentCar, targetStars) {
+        const trimmed = String(rawText || '').trim();
+        if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+          try {
+            const jsonPkg = JSON.parse(trimmed);
+            if (jsonPkg && typeof jsonPkg === 'object' && jsonPkg.dailySubEvents) {
+              const days = Math.min(7, Math.max(5, Number(jsonPkg.days || currentCar.days || 5)));
+              const dailySubEvents = buildDefaultSubEventsForCar(days, {});
+              for (let d = 1; d <= days; d++) {
+                if (Array.isArray(jsonPkg.dailySubEvents[d])) {
+                  dailySubEvents[d] = jsonPkg.dailySubEvents[d].map((ev, idx) => ({
+                    num: Number(ev.num) || idx + 1,
+                    title: ev.title || `Событие ${idx + 1}`,
+                    partId: ev.partId || resolvePartIdByName(ev.partName || '') || null
+                  }));
+                }
+              }
+              const dailyFixedDrops = {};
+              for (let d = 1; d <= days; d++) {
+                const dm = emptyPartMap(0);
+                (dailySubEvents[d] || []).forEach((ev) => {
+                  if (ev && ev.partId) dm[ev.partId] += 1;
+                });
+                dailyFixedDrops[d] = dm;
+              }
+              const requirements = clonePartMap(jsonPkg.requirements || {}, 0);
+              return {
+                carName: jsonPkg.carName || currentCar.name,
+                days,
+                targetStars: Number(jsonPkg.targetStars || targetStars || 4),
+                dailySubEvents,
+                dailyFixedDrops,
+                requirements,
+                upgradeStages: Array.isArray(jsonPkg.upgradeStages) ? jsonPkg.upgradeStages : null,
+                foundAnyReq: PARTS_CATALOG.some((p) => (requirements[p.id] || 0) > 0)
+              };
+            }
+          } catch (_) {}
+        }
+
+        const strippedText = trimmed
+          .replace(/<[^>]+>/g, '\n')
+          .replace(/&nbsp;/gi, ' ');
+
+        const lines = strippedText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        const days = currentCar.days || 5;
+        const dailySubEvents = JSON.parse(JSON.stringify(getCarDailySubEvents(currentCar)));
+        const requirements = emptyPartMap(0);
+        let currentDay = 1;
+        let foundAnyReq = false;
+
+        for (const line of lines) {
+          const dayMatch = line.match(/день\s*(\d)/i);
+          if (dayMatch) {
+            const dNum = Number(dayMatch[1]);
+            if (dNum >= 1 && dNum <= days) {
+              currentDay = dNum;
+            }
+          }
+
+          // Формат: "Событие 2 - Сегмент двигателя" или "2. Сегмент турбо"
+          const evMatch = line.match(/(?:событие|гонка)?\s*(\d{1,2})\s*[-—:.]\s*(.+)/i);
+          if (evMatch) {
+            const evNum = Number(evMatch[1]);
+            const pId = resolvePartIdByName(evMatch[2]);
+            if (pId && dailySubEvents[currentDay] && evNum >= 1 && evNum <= dailySubEvents[currentDay].length) {
+              dailySubEvents[currentDay][evNum - 1].partId = pId;
+              continue;
+            }
+          }
+
+          // Формат требований: "Сегмент двигателя - 5" или "Переделочник трансмиссии: 1"
+          const pId = resolvePartIdByName(line);
+          if (pId) {
+            const qtyMatch = line.match(/(\d{1,2})\s*(?:шт)?$/);
+            if (qtyMatch) {
+              const qty = Number(qtyMatch[1]);
+              if (qty > 0 && qty <= 25) {
+                requirements[pId] = qty;
+                foundAnyReq = true;
+              }
+            }
+          }
+        }
+
+        const dailyFixedDrops = {};
+        for (let d = 1; d <= days; d++) {
+          const dm = emptyPartMap(0);
+          (dailySubEvents[d] || []).forEach((ev) => {
+            if (ev && ev.partId) dm[ev.partId] += 1;
+          });
+          dailyFixedDrops[d] = dm;
+        }
+
+        return {
+          carName: currentCar.name,
+          days,
+          targetStars: Number(targetStars || 4),
+          dailySubEvents,
+          dailyFixedDrops,
+          requirements,
+          upgradeStages: null,
+          foundAnyReq
+        };
+      }
+
+      function renderParserPreview(parsed) {
+        if (!parsed) return '';
+        let boundCount = 0;
+        for (let d = 1; d <= parsed.days; d++) {
+          (parsed.dailySubEvents[d] || []).forEach((ev) => {
+            if (ev.partId) boundCount += 1;
+          });
+        }
+        const reqEntries = PARTS_CATALOG.filter((p) => (parsed.requirements[p.id] || 0) > 0);
+
+        return `
+          <div class="bg-tg-bg border border-amber-400/40 rounded-xl p-3 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-extrabold text-amber-200">
+                Предпросмотр разбора (${parsed.days} дн., цель ${parsed.targetStars}★)
+              </div>
+              <span class="text-[11px] font-bold text-emerald-300">
+                Событий с деталями: ${boundCount} • Норм: ${reqEntries.length}
+              </span>
+            </div>
+
+            ${reqEntries.length > 0 ? `
+              <div class="flex flex-wrap gap-1.5">
+                ${reqEntries.map((p) => `
+                  <span class="text-[11px] px-2 py-0.5 rounded-lg bg-tg-card border border-tg-border text-slate-200">
+                    ${escapeHtml(p.name)}: <b class="text-tg-accent">${parsed.requirements[p.id]}</b>
+                  </span>
+                `).join('')}
+              </div>
+            ` : `
+              <div class="text-[11px] text-tg-muted">
+                Количественные нормы деталей в тексте не найдены (будут сохранены только привязки подсобытий).
+              </div>
+            `}
+
+            <div class="flex items-center justify-end gap-2 pt-1">
+              <button
+                id="discardParsedGuideBtn"
+                type="button"
+                class="touch-btn px-3 py-1.5 rounded-xl bg-tg-card border border-tg-border text-xs font-bold text-tg-muted hover:text-white"
+              >
+                Отмена
+              </button>
+              <button
+                id="applyParsedGuideBtn"
+                type="button"
+                class="touch-btn px-3.5 py-1.5 rounded-xl bg-emerald-400 text-slate-950 text-xs font-extrabold"
+              >
+                Применить к машине
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      // =========================================================================
+      // 9. ВКЛАДКА 3: ГАЙД / ПОДЕЛИТЬСЯ + ИСТОРИЯ ИЗМЕНЕНИЙ
+      // =========================================================================
+      function renderGuideView(car, prog) {
+        const days = car.days || 5;
+        const selectedDay = Math.min(days, Math.max(1, Number(prog.selectedDay || 1)));
+        const subEventsMap = getCarDailySubEvents(car);
+        const dayEvents = subEventsMap[selectedDay] || [];
+        const completedCount = Number(prog.completedSubEvents[selectedDay] || 0);
+        const allDayDone = Boolean(prog.completedDays[selectedDay]) || completedCount >= dayEvents.length;
+
+        // Итог фиксированных деталей за выбранный день
+        const dayFixedSummary = {};
+        const hasBindings = dayEvents.some((ev) => Boolean(ev.partId));
+        if (hasBindings) {
+          dayEvents.forEach((ev) => {
+            if (ev.partId) {
+              dayFixedSummary[ev.partId] = (dayFixedSummary[ev.partId] || 0) + 1;
+            }
+          });
+        } else {
+          const fallbackDrop = (car.dailyFixedDrops && car.dailyFixedDrops[selectedDay]) || {};
+          for (const p of PARTS_CATALOG) {
+            if ((fallbackDrop[p.id] || 0) > 0) {
+              dayFixedSummary[p.id] = fallbackDrop[p.id];
+            }
+          }
+        }
+        const dayFixedEntries = Object.entries(dayFixedSummary)
+          .map(([partId, qty]) => ({ part: PARTS_BY_ID[partId], qty }))
+          .filter((x) => x.part && x.qty > 0);
+
+        const history = Array.isArray(prog.actionHistory) ? prog.actionHistory : [];
+
+        return `
+          <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h1 class="text-base font-extrabold text-white">Гайд события по дням</h1>
+                <p class="text-[11px] text-tg-muted">
+                  Нажатие на событие закрывает все предыдущие события дня
+                </p>
+              </div>
+              <button
+                id="toggleDayAllBtn"
+                type="button"
+                class="touch-btn px-3 py-2 rounded-xl text-xs font-extrabold shrink-0 ${
+                  allDayDone
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
+                    : 'bg-tg-accent text-slate-950'
+                }"
+              >
+                ${allDayDone ? 'День отмечен ✓' : 'Отметить весь день'}
+              </button>
+            </div>
+
+            <!-- Переключатель дней 1..N -->
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              ${Array.from({ length: days }, (_, idx) => idx + 1).map((d) => {
+                const evs = subEventsMap[d] || [];
+                const doneCnt = Number(prog.completedSubEvents[d] || 0);
+                const dDone = Boolean(prog.completedDays[d]) || doneCnt >= evs.length;
+                const active = d === selectedDay;
+                return `
+                  <button
+                    type="button"
+                    data-guide-day="${d}"
+                    class="guide-day-btn touch-btn shrink-0 px-3 py-2 rounded-xl text-xs font-extrabold border ${
+                      active
+                        ? 'bg-tg-accent text-slate-950 border-tg-accent'
+                        : dDone
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                          : 'bg-tg-bg text-slate-200 border-tg-border'
+                    }"
+                  >
+                    День ${d} ${dDone ? '✓' : `(${doneCnt}/${evs.length})`}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+
+            <!-- Список подсобытий выбранного дня -->
+            <div class="space-y-1.5 pt-1">
+              ${dayEvents.map((ev, idx) => {
+                const evNum = idx + 1;
+                const isDone = allDayDone || evNum <= completedCount;
+                const part = ev.partId ? PARTS_BY_ID[ev.partId] : null;
+                return `
+                  <div class="bg-tg-bg/90 border ${isDone ? 'border-emerald-500/35' : 'border-tg-border'} rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      data-subevent-num="${evNum}"
+                      class="subevent-check-btn touch-btn flex items-center gap-2.5 text-left flex-1 min-w-0"
+                    >
+                      <span class="w-5 h-5 rounded-md flex items-center justify-center text-xs font-extrabold shrink-0 ${
+                        isDone
+                          ? 'bg-emerald-400 text-slate-950'
+                          : 'border border-slate-500 text-transparent'
+                      }">✓</span>
+                      <span class="text-xs font-bold ${isDone ? 'text-emerald-200' : 'text-white'} truncate">
+                        Событие ${evNum} — <span class="${part ? 'text-sky-300' : 'text-tg-muted font-normal'}">${part ? escapeHtml(part.name) : 'деталь не указана'}</span>
+                      </span>
+                    </button>
+
+                    <select
+                      data-subevent-select="${evNum}"
+                      aria-label="Деталь для события ${evNum}"
+                      class="subevent-part-select bg-tg-card border border-tg-border rounded-lg px-2 py-1 text-[11px] text-white max-w-[165px] shrink-0 focus:outline-none focus:border-tg-accent"
+                    >
+                      <option value="">— Без детали —</option>
+                      ${PARTS_CATALOG.map((p) => `
+                        <option value="${p.id}" ${ev.partId === p.id ? 'selected' : ''}>${escapeHtml(p.name)}</option>
+                      `).join('')}
+                    </select>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            <!-- Итого фиксированных деталей за день -->
+            <div class="bg-tg-bg/70 border border-tg-border rounded-xl p-2.5 space-y-1.5">
+              <div class="text-[11px] font-bold text-tg-muted">
+                Итого фиксированных деталей за День ${selectedDay}:
+              </div>
+              ${dayFixedEntries.length === 0 ? `
+                <div class="text-xs text-tg-muted">Нет фиксированных деталей за этот день.</div>
+              ` : `
+                <div class="flex flex-wrap gap-1.5">
+                  ${dayFixedEntries.map(({ part, qty }) => `
+                    <span class="text-xs font-bold px-2.5 py-1 rounded-lg bg-tg-card border border-tg-border text-sky-300">
+                      ${escapeHtml(part.name)} ×${qty}
+                    </span>
+                  `).join('')}
+                </div>
+              `}
+            </div>
+          </section>
+
+          <!-- Импорт и разбор гайда с форума -->
+          <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-extrabold text-white">Загрузить или разобрать гайд с форума</h2>
+                <p class="text-[11px] text-tg-muted">Вставьте текст с nfs-nl.ru или JSON-пакет гайда и проверьте перед сохранением</p>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button
+                  id="exportGuidePacketBtn"
+                  type="button"
+                  class="touch-btn px-2.5 py-1.5 rounded-xl bg-tg-bg hover:bg-slate-800 border border-tg-border text-sky-300 text-xs font-bold"
+                >
+                  JSON гайда
+                </button>
+                <button
+                  id="parseGuideTextBtn"
+                  type="button"
+                  class="touch-btn px-3 py-1.5 rounded-xl bg-tg-accent text-slate-950 text-xs font-extrabold"
+                >
+                  Распознать
+                </button>
+              </div>
+            </div>
+
+            <textarea
+              id="forumRawInput"
+              rows="4"
+              placeholder="Вставьте текст с nfs-nl.ru или JSON пакета гайда...&#10;Пример: День 1&#10;Событие 2 - Сегмент двигателя&#10;Событие 4 - Сегмент турбо&#10;Сегмент двигателя - 5"
+              class="w-full bg-tg-bg border border-tg-border rounded-xl p-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-tg-accent"
+            ></textarea>
+
+            <div id="parserPreviewBox">
+              ${pendingParsedGuide ? renderParserPreview(pendingParsedGuide) : `
+                <div class="text-[11px] text-tg-muted bg-tg-bg/60 border border-dashed border-tg-border rounded-xl p-2.5">
+                  Нажмите «Распознать», чтобы проверить найденные подсобытия и нормы деталей перед сохранением.
+                </div>
+              `}
+            </div>
+          </section>
+
+          <!-- Поделиться гайдом и этапами апов -->
+          <section class="bg-tg-card border border-tg-border rounded-2xl p-3 flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-extrabold text-white">Поделиться гайдом и апами</h2>
+              <p class="text-[11px] text-tg-muted">Скопировать готовую сводку по деталям, дням и этапам апгрейда для чата</p>
+            </div>
+            <button
+              id="shareGuideAndUpsBtn"
+              type="button"
+              class="touch-btn px-3.5 py-2 rounded-xl bg-tg-accent hover:bg-sky-300 text-slate-950 text-xs font-extrabold shrink-0"
+            >
+              Скопировать текст
+            </button>
+          </section>
+
+          <!-- История изменений -->
+          <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-extrabold text-white">История изменений</h2>
+              ${history.length > 0 ? `
+                <button
+                  id="clearHistoryBtn"
+                  type="button"
+                  class="touch-btn text-[11px] font-bold text-tg-muted hover:text-rose-300 px-2 py-1 rounded-lg bg-tg-bg border border-tg-border"
+                >
+                  Очистить
+                </button>
+              ` : ''}
+            </div>
+
+            ${history.length === 0 ? `
+              <div class="text-xs text-tg-muted bg-tg-bg/70 border border-tg-border rounded-xl p-3">
+                Пока пусто. Здесь будут фиксироваться все ваши отметки («ДатаВремя: Деталь +1»), чтобы легко проверить себя.
+              </div>
+            ` : `
+              <div class="max-h-52 overflow-y-auto space-y-1 pr-1">
+                ${history.map((item) => `
+                  <div class="bg-tg-bg/85 border border-tg-border/70 rounded-xl px-2.5 py-1.5 text-xs flex items-center gap-2">
+                    <span class="text-[11px] font-mono text-tg-muted shrink-0">${escapeHtml(item.stamp)}:</span>
+                    <span class="font-semibold text-slate-100 truncate">${escapeHtml(item.text)}</span>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </section>
+        `;
+      }
+
+      // =========================================================================
+      // 10. ПРИМЕНЕНИЕ КАСКАДНОЙ ОТМЕТКИ СОБЫТИЙ ДНЯ
+      // =========================================================================
+      function applyCompletedEventsUpTo(car, prog, day, targetCount) {
+        const subEventsMap = getCarDailySubEvents(car);
+        const dayEvents = subEventsMap[day] || [];
+        const clamped = Math.max(0, Math.min(dayEvents.length, targetCount));
+        const prevCount = Boolean(prog.completedDays[day])
+          ? dayEvents.length
+          : Number(prog.completedSubEvents[day] || 0);
+
+        prog.completedSubEvents[day] = clamped;
+        prog.completedDays[day] = clamped >= dayEvents.length && dayEvents.length > 0;
+
+        // Если к событиям привязаны фиксированные детали, синхронно учитываем их в добыче/складе
+        if (clamped > prevCount) {
+          for (let i = prevCount; i < clamped; i++) {
+            const pId = dayEvents[i] && dayEvents[i].partId;
+            if (pId && PARTS_BY_ID[pId]) {
+              prog.loggedParts[pId] = (prog.loggedParts[pId] || 0) + 1;
+              prog.warehouseStock[pId] = (prog.warehouseStock[pId] || 0) + 1;
+            }
+          }
+          pushHistory(prog, `День ${day}: пройдено до События ${clamped}`);
+        } else if (clamped < prevCount) {
+          for (let i = clamped; i < prevCount; i++) {
+            const pId = dayEvents[i] && dayEvents[i].partId;
+            if (pId && PARTS_BY_ID[pId]) {
+              prog.loggedParts[pId] = Math.max(0, (prog.loggedParts[pId] || 0) - 1);
+              prog.warehouseStock[pId] = Math.max(0, (prog.warehouseStock[pId] || 0) - 1);
+            }
+          }
+          pushHistory(prog, `День ${day}: откат отметки до События ${clamped}`);
+        }
+      }
+
+      // =========================================================================
+      // 11. ЕДИНЫЙ РЕНДЕР И ПРИВЯЗКА ОБРАБОТЧИКОВ ВНУТРИ ВЬЮ
+      // =========================================================================
+      function renderView() {
+        const car = getCurrentCar();
+        const prog = getCurrentProgress();
+        const stats = computeEventStats(car, prog);
+
+        renderHeaderAndNav();
+
+        const mainEl = document.getElementById('appMain');
+        if (!mainEl) return;
+
+        if (state.activeTab === 'hunt') {
+          mainEl.innerHTML = renderHuntView(car, prog, stats);
+          bindHuntEvents(car, prog);
+        } else if (state.activeTab === 'audit') {
+          mainEl.innerHTML = renderAuditView(car, prog);
+          bindAuditEvents(car, prog);
+        } else {
+          mainEl.innerHTML = renderGuideView(car, prog);
+          bindGuideEvents(car, prog);
+        }
+
+        // Кнопки переключения между редактируемыми кампаниями в шапке
+        document.querySelectorAll('.switch-car-chip').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const targetId = btn.getAttribute('data-switch-car');
+            if (targetId && targetId !== state.selectedCarId) {
+              state.selectedCarId = targetId;
+              pendingParsedGuide = null;
+              scheduleSave();
+              renderView();
+            }
+          });
+        });
+      }
+
+      function bindHuntEvents(car, prog) {
+        document.querySelectorAll('.star-target-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const star = Number(btn.getAttribute('data-star'));
+            if ([3, 4, 5].includes(star)) {
+              prog.targetStars = star;
+              markCarEdited(car.id);
+              pushHistory(prog, `Цель события изменена на ${star}★`);
+              scheduleSave();
+              renderView();
+            }
+          });
+        });
+
+        const toggleConvBtn = document.getElementById('toggleConversionsBtn');
+        if (toggleConvBtn) {
+          toggleConvBtn.addEventListener('click', () => {
+            state.conversionsExpanded = !state.conversionsExpanded;
+            scheduleSave();
+            renderView();
+          });
+        }
+
+        document.querySelectorAll('.conv-check-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const partId = btn.getAttribute('data-conv-id');
+            const part = PARTS_BY_ID[partId];
+            if (!part) return;
+            const nextVal = !Boolean(prog.checkedConversions[partId]);
+            prog.checkedConversions[partId] = nextVal;
+            if (nextVal) {
+              prog.loggedParts[partId] = Math.max(1, Number(prog.loggedParts[partId] || 0));
+              prog.warehouseStock[partId] = Math.max(1, Number(prog.warehouseStock[partId] || 0));
+              pushHistory(prog, `${part.name} ✓ (куплено)`);
+            } else {
+              prog.loggedParts[partId] = Math.max(0, Number(prog.loggedParts[partId] || 0) - 1);
+              prog.warehouseStock[partId] = Math.max(0, Number(prog.warehouseStock[partId] || 0) - 1);
+              pushHistory(prog, `${part.name} — снята отметка`);
+            }
+            markCarEdited(car.id);
+            scheduleSave();
+            renderView();
+          });
+        });
+
+        const toggleDailyBtn = document.getElementById('toggleDailyDropsBtn');
+        if (toggleDailyBtn) {
+          toggleDailyBtn.addEventListener('click', () => {
+            state.dailyDropsExpanded = !state.dailyDropsExpanded;
+            scheduleSave();
+            renderView();
+          });
+        }
+
+        document.querySelectorAll('.hunt-inc-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const partId = btn.getAttribute('data-hunt-inc');
+            const part = PARTS_BY_ID[partId];
+            if (!part) return;
+            prog.loggedParts[partId] = (Number(prog.loggedParts[partId]) || 0) + 1;
+            prog.warehouseStock[partId] = (Number(prog.warehouseStock[partId]) || 0) + 1;
+            markCarEdited(car.id);
+            pushHistory(prog, `${part.name} +1`);
+            scheduleSave();
+            renderView();
+            showToast(`${part.name}: +1`);
+          });
+        });
+
+        document.querySelectorAll('.hunt-dec-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const partId = btn.getAttribute('data-hunt-dec');
+            const part = PARTS_BY_ID[partId];
+            if (!part) return;
+            const cur = Number(prog.loggedParts[partId]) || 0;
+            if (cur <= 0) return;
+            prog.loggedParts[partId] = cur - 1;
+            prog.warehouseStock[partId] = Math.max(0, (Number(prog.warehouseStock[partId]) || 0) - 1);
+            markCarEdited(car.id);
+            pushHistory(prog, `${part.name} −1`);
+            scheduleSave();
+            renderView();
+          });
+        });
+      }
+
+      function bindAuditEvents(car, prog) {
+        document.querySelectorAll('.stage-tab-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            prog.selectedStageId = btn.getAttribute('data-stage-id');
+            scheduleSave();
+            renderView();
+          });
+        });
+
+        const syncBtn = document.getElementById('syncStockFromLoggedBtn');
+        if (syncBtn) {
+          syncBtn.addEventListener('click', () => {
+            prog.warehouseStock = clonePartMap(prog.loggedParts, 0);
+            markCarEdited(car.id);
+            pushHistory(prog, 'Склад синхронизирован с добычей');
+            scheduleSave();
+            renderView();
+            showToast('Склад синхронизирован с добытыми деталями');
+          });
+        }
+
+        document.querySelectorAll('.stage-sys-fill-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const sysKey = btn.getAttribute('data-stage-sys-fill');
+            const activeStage = (prog.upgradeStages || []).find((s) => s.id === prog.selectedStageId);
+            if (!activeStage) return;
+            const seg = PARTS_CATALOG.find((p) => p.system === sysKey && p.tier === 1);
+            const cmp = PARTS_CATALOG.find((p) => p.system === sysKey && p.tier === 2);
+            if (seg) activeStage.parts[seg.id] = (Number(activeStage.parts[seg.id]) || 0) + 1;
+            if (cmp) activeStage.parts[cmp.id] = (Number(activeStage.parts[cmp.id]) || 0) + 1;
+            markCarEdited(car.id);
+            scheduleSave();
+            renderView();
+          });
+        });
+
+        document.querySelectorAll('.audit-step-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const target = btn.getAttribute('data-audit-target');
+            const partId = btn.getAttribute('data-part-id');
+            const delta = Number(btn.getAttribute('data-delta') || 0);
+            const part = PARTS_BY_ID[partId];
+            if (!part || !delta) return;
+
+            if (target === 'stage') {
+              const activeStage = (prog.upgradeStages || []).find((s) => s.id === prog.selectedStageId);
+              if (!activeStage) return;
+              activeStage.parts[partId] = Math.max(0, (Number(activeStage.parts[partId]) || 0) + delta);
+            } else {
+              prog.warehouseStock[partId] = Math.max(0, (Number(prog.warehouseStock[partId]) || 0) + delta);
+              pushHistory(prog, `Склад: ${part.name} ${delta > 0 ? '+1' : '−1'}`);
+            }
+            markCarEdited(car.id);
+            scheduleSave();
+            renderView();
+          });
+        });
+      }
+
+      function bindGuideEvents(car, prog) {
+        const days = car.days || 5;
+        const selectedDay = Math.min(days, Math.max(1, Number(prog.selectedDay || 1)));
+
+        document.querySelectorAll('.guide-day-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            prog.selectedDay = Number(btn.getAttribute('data-guide-day')) || 1;
+            scheduleSave();
+            renderView();
+          });
+        });
+
+        const toggleDayBtn = document.getElementById('toggleDayAllBtn');
+        if (toggleDayBtn) {
+          toggleDayBtn.addEventListener('click', () => {
+            const subEventsMap = getCarDailySubEvents(car);
+            const dayEvents = subEventsMap[selectedDay] || [];
+            const completedCount = Number(prog.completedSubEvents[selectedDay] || 0);
+            const allDone = Boolean(prog.completedDays[selectedDay]) || completedCount >= dayEvents.length;
+            applyCompletedEventsUpTo(car, prog, selectedDay, allDone ? 0 : dayEvents.length);
+            markCarEdited(car.id);
+            scheduleSave();
+            renderView();
+          });
+        }
+
+        document.querySelectorAll('.subevent-check-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const evNum = Number(btn.getAttribute('data-subevent-num')) || 1;
+            const currentDone = Number(prog.completedSubEvents[selectedDay] || 0);
+            const nextCount = currentDone === evNum ? evNum - 1 : evNum;
+            applyCompletedEventsUpTo(car, prog, selectedDay, nextCount);
+            markCarEdited(car.id);
+            scheduleSave();
+            renderView();
+          });
+        });
+
+        document.querySelectorAll('.subevent-part-select').forEach((sel) => {
+          sel.addEventListener('change', () => {
+            const evNum = Number(sel.getAttribute('data-subevent-select')) || 1;
+            const subEventsMap = getCarDailySubEvents(car);
+            if (subEventsMap[selectedDay] && subEventsMap[selectedDay][evNum - 1]) {
+              subEventsMap[selectedDay][evNum - 1].partId = sel.value || null;
+              markCarEdited(car.id);
+              scheduleSave();
+              renderView();
+            }
+          });
+        });
+
+        const parseBtn = document.getElementById('parseGuideTextBtn');
+        if (parseBtn) {
+          parseBtn.addEventListener('click', () => {
+            const rawEl = document.getElementById('forumRawInput');
+            const raw = rawEl ? rawEl.value : '';
+            if (!raw.trim()) {
+              showToast('Вставьте текст гайда с форума или JSON');
+              return;
+            }
+            pendingParsedGuide = parseForumGuideText(raw, car, prog.targetStars || car.targetStars || 4);
+            renderView();
+            showToast('Данные распознаны — проверьте предпросмотр');
+          });
+        }
+
+        const discardBtn = document.getElementById('discardParsedGuideBtn');
+        if (discardBtn) {
+          discardBtn.addEventListener('click', () => {
+            pendingParsedGuide = null;
+            renderView();
+          });
+        }
+
+        const applyParsedBtn = document.getElementById('applyParsedGuideBtn');
+        if (applyParsedBtn) {
+          applyParsedBtn.addEventListener('click', () => {
+            if (!pendingParsedGuide) return;
+            car.days = pendingParsedGuide.days;
+            car.dailySubEvents = pendingParsedGuide.dailySubEvents;
+            car.dailyFixedDrops = pendingParsedGuide.dailyFixedDrops;
+            if (pendingParsedGuide.foundAnyReq) {
+              const sk = String(pendingParsedGuide.targetStars || prog.targetStars || 4);
+              if (!car.requirementsByStars) car.requirementsByStars = {};
+              car.requirementsByStars[sk] = clonePartMap(pendingParsedGuide.requirements, 0);
+            }
+            if (Array.isArray(pendingParsedGuide.upgradeStages) && pendingParsedGuide.upgradeStages.length) {
+              car.upgradeStages = pendingParsedGuide.upgradeStages;
+              prog.upgradeStages = JSON.parse(JSON.stringify(pendingParsedGuide.upgradeStages));
+            }
+            pendingParsedGuide = null;
+            markCarEdited(car.id);
+            pushHistory(prog, 'Применён разобранный гайд');
+            scheduleSave();
+            renderView();
+            showToast('Гайд успешно применён к машине');
+          });
+        }
+
+        const exportPkgBtn = document.getElementById('exportGuidePacketBtn');
+        if (exportPkgBtn) {
+          exportPkgBtn.addEventListener('click', () => {
+            const sk = String(prog.targetStars || car.targetStars || 4);
+            const pkg = {
+              carName: car.name,
+              days: car.days,
+              targetStars: Number(sk),
+              requirements: clonePartMap((car.requirementsByStars && car.requirementsByStars[sk]) || {}, 0),
+              dailySubEvents: getCarDailySubEvents(car),
+              upgradeStages: prog.upgradeStages || car.upgradeStages || []
+            };
+            copyTextSafe(JSON.stringify(pkg, null, 2), 'JSON-пакет гайда скопирован');
+          });
+        }
+
+        const shareBtn = document.getElementById('shareGuideAndUpsBtn');
+        if (shareBtn) {
+          shareBtn.addEventListener('click', () => {
+            const sk = String(prog.targetStars || car.targetStars || 4);
+            const reqs = (car.requirementsByStars && car.requirementsByStars[sk]) || {};
+            const reqLines = PARTS_CATALOG
+              .filter((p) => (reqs[p.id] || 0) > 0)
+              .map((p) => `• ${p.name}: ${reqs[p.id]} шт.`);
+
+            const stageLines = (prog.upgradeStages || []).map((st) => {
+              const partsTxt = PARTS_CATALOG
+                .filter((p) => (st.parts[p.id] || 0) > 0)
+                .map((p) => `${p.name} ×${st.parts[p.id]}`)
+                .join(', ');
+              return `${st.label}: ${partsTxt || 'не заполнено'}`;
+            });
+
+            const text = [
+              `🏎 NFS No Limits — ${car.name} (${car.days} дн., цель ${sk}★)`,
+              '',
+              '📦 Необходимо нафармить / докупить:',
+              ...(reqLines.length ? reqLines : ['• Нормы не указаны']),
+              '',
+              '🔧 Этапы апов:',
+              ...stageLines
+            ].join('\n');
+
+            copyTextSafe(text, 'Гайд и этапы апов скопированы');
+          });
+        }
+
+        const clearHistBtn = document.getElementById('clearHistoryBtn');
+        if (clearHistBtn) {
+          clearHistBtn.addEventListener('click', () => {
+            prog.actionHistory = [];
+            scheduleSave();
+            renderView();
+            showToast('История очищена');
+          });
+        }
+      }
+
+      function copyTextSafe(text, successMsg) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast(successMsg);
+        } catch (_) {
+          showToast('Не удалось скопировать текст');
+        }
+        document.body.removeChild(ta);
+      }
+
+      // =========================================================================
+      // 12. МОДАЛЬНОЕ ОКНО ДОБАВЛЕНИЯ МАШИНЫ И ГЛОБАЛЬНЫЕ СОБЫТИЯ
+      // =========================================================================
+      function populateNewCarRequirementsEditor(preset) {
+        const grid = document.getElementById('newCarRequirementsGrid');
+        const starsSel = document.getElementById('newCarStars');
+        if (!grid) return;
+        const sk = starsSel ? String(starsSel.value || '4') : '4';
+        const presetReqs = buildPresetRequirements(preset)[sk] || emptyPartMap(0);
+
+        grid.innerHTML = PARTS_CATALOG.map((p) => `
+          <label class="bg-tg-card border border-tg-border rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs">
+            <span class="truncate text-slate-200">${escapeHtml(p.name)}</span>
+            <input
+              type="number"
+              min="0"
+              max="30"
+              data-new-req-part="${p.id}"
+              value="${presetReqs[p.id] || 0}"
+              class="w-12 bg-tg-bg border border-tg-border rounded-lg px-1.5 py-1 text-center text-xs font-extrabold text-tg-accent focus:outline-none focus:border-tg-accent"
+            />
+          </label>
+        `).join('');
+      }
+
+      function setupGlobalListeners() {
+        const carSelect = document.getElementById('carSelect');
+        if (carSelect) {
+          carSelect.addEventListener('change', () => {
+            state.selectedCarId = carSelect.value;
+            pendingParsedGuide = null;
+            scheduleSave();
+            renderView();
+          });
+        }
+
+        document.querySelectorAll('.nav-tab-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const tab = btn.getAttribute('data-tab');
+            if (tab) {
+              state.activeTab = tab;
+              scheduleSave();
+              renderView();
+            }
+          });
+        });
+
+        const modal = document.getElementById('addCarModal');
+        const openModalBtn = document.getElementById('openAddCarModalBtn');
+        const closeModalBtn = document.getElementById('closeAddCarModalBtn');
+        const cancelModalBtn = document.getElementById('cancelAddCarBtn');
+        const presetSelect = document.getElementById('newCarPreset');
+        const starsSelect = document.getElementById('newCarStars');
+        const addCarForm = document.getElementById('addCarForm');
+
+        function openModal() {
+          if (!modal) return;
+          populateNewCarRequirementsEditor(presetSelect ? presetSelect.value : 'sport_7d');
+          modal.classList.remove('hidden');
+          modal.classList.add('flex');
+        }
+
+        function closeModal() {
+          if (!modal) return;
+          modal.classList.add('hidden');
+          modal.classList.remove('flex');
+        }
+
+        if (openModalBtn) openModalBtn.addEventListener('click', openModal);
+        if (closeModalBtn) closeModalBtn.addEventListener('click', closeModal);
+        if (cancelModalBtn) cancelModalBtn.addEventListener('click', closeModal);
+
+        if (presetSelect) {
+          presetSelect.addEventListener('change', () => {
+            populateNewCarRequirementsEditor(presetSelect.value);
+          });
+        }
+        if (starsSelect) {
+          starsSelect.addEventListener('change', () => {
+            populateNewCarRequirementsEditor(presetSelect ? presetSelect.value : 'sport_7d');
+          });
+        }
+
+        if (addCarForm) {
+          addCarForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const nameInput = document.getElementById('newCarName');
+            const daysInput = document.getElementById('newCarDays');
+            const name = nameInput ? nameInput.value.trim() : '';
+            if (!name) return;
+
+            const days = Number(daysInput ? daysInput.value : 7) || 7;
+            const targetStars = Number(starsSelect ? starsSelect.value : 4) || 4;
+            const preset = presetSelect ? presetSelect.value : 'sport_7d';
+            const reqsByStars = buildPresetRequirements(preset);
+
+            const customStarMap = emptyPartMap(0);
+            document.querySelectorAll('[data-new-req-part]').forEach((inp) => {
+              const pId = inp.getAttribute('data-new-req-part');
+              customStarMap[pId] = Math.max(0, Number(inp.value) || 0);
+            });
+            reqsByStars[String(targetStars)] = customStarMap;
+
+            const newId = `car_${Date.now()}`;
+            const newCar = {
+              id: newId,
+              name,
+              days,
+              targetStars,
+              requirementsByStars: reqsByStars,
+              dailySubEvents: buildDefaultSubEventsForCar(days),
+              dailyFixedDrops: {},
+              upgradeStages: createDefaultUpgradeStages(days)
+            };
+
+            state.cars.push(newCar);
+            state.progressByCar[newId] = createEmptyCarProgress(newCar);
+            state.selectedCarId = newId;
+            markCarEdited(newId);
+
+            if (nameInput) nameInput.value = '';
+            closeModal();
+            scheduleSave();
+            renderView();
+            showToast(`Машина «${name}» добавлена`);
+          });
+        }
+      }
+
+      // =========================================================================
+      // 13. ИНИЦИАЛИЗАЦИЯ TELEGRAM WEBAPP И ЗАПУСК
+      // =========================================================================
+      window.addEventListener('DOMContentLoaded', () => {
+        try {
+          if (window.Telegram && window.Telegram.WebApp) {
+            window.Telegram.WebApp.ready();
+            window.Telegram.WebApp.expand();
+          }
+        } catch (_) {}
+
+        setupGlobalListeners();
+        renderView();
+      });
+    })();
+  </script>
+</body>
+</html>
