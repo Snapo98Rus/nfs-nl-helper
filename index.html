@@ -112,7 +112,7 @@
 
     <!-- Навигация по разделам -->
     <nav class="max-w-3xl mx-auto px-3 pb-2.5">
-      <div class="grid grid-cols-3 gap-1.5 bg-tg-card p-1 rounded-2xl border border-tg-border">
+      <div id="mainNavGrid" class="grid grid-cols-3 gap-1.5 bg-tg-card p-1 rounded-2xl border border-tg-border">
         <button
           type="button"
           data-tab="hunt"
@@ -133,6 +133,18 @@
           class="nav-tab-btn touch-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold text-center transition"
         >
           Гайд / Поделиться
+        </button>
+        <button
+          id="navAdminTabBtn"
+          type="button"
+          data-tab="admin"
+          class="nav-tab-btn hidden touch-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold text-center transition items-center justify-center gap-1"
+        >
+          <span>Админка</span>
+          <span
+            id="adminPendingCountBadge"
+            class="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-amber-500/25 text-amber-200 border border-amber-400/40"
+          >0</span>
         </button>
       </div>
     </nav>
@@ -249,6 +261,11 @@
       'use strict';
 
       // =========================================================================
+      // 0. НАСТРОЙКА АДМИНИСТРАТОРА (ВПИШИ СВОЙ TELEGRAM USER ID)
+      // =========================================================================
+      const ADMIN_TELEGRAM_ID = '697614248';
+
+      // =========================================================================
       // 1. СПРАВОЧНИК УЗЛОВ И 18 ДЕТАЛЕЙ (6 УЗЛОВ × 3 УРОВНЯ)
       // =========================================================================
       const SYSTEMS = [
@@ -319,8 +336,16 @@
         return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
       }
 
+      function formatIsoShort(isoStr) {
+        if (!isoStr) return '';
+        const d = new Date(isoStr);
+        if (Number.isNaN(d.getTime())) return String(isoStr);
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+
       function escapeHtml(str) {
-        return String(str || '')
+        return String(str ?? '')
           .replace(/&/g, '&amp;')
           .replace(/</g, '&lt;')
           .replace(/>/g, '&gt;')
@@ -481,16 +506,36 @@
       // =========================================================================
       // 3. СОСТОЯНИЕ И LOCALSTORAGE (С ПРИВЯЗКОЙ К TELEGRAM USER ID)
       // =========================================================================
-      function detectTelegramUserId() {
+      function detectCurrentUser() {
         try {
-          if (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe && window.Telegram.WebApp.initDataUnsafe.user) {
-            return String(window.Telegram.WebApp.initDataUnsafe.user.id);
+          const tgUser = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe && window.Telegram.WebApp.initDataUnsafe.user;
+          if (tgUser && tgUser.id) {
+            const fullName = [tgUser.first_name, tgUser.last_name].filter(Boolean).join(' ').trim();
+            return {
+              id: String(tgUser.id),
+              name: tgUser.username ? `@${tgUser.username}` : (fullName || `Игрок ${tgUser.id}`)
+            };
           }
         } catch (_) {}
-        return 'local_player';
+        try {
+          const debugId = localStorage.getItem('nfs_debug_tg_id');
+          if (debugId) {
+            return {
+              id: String(debugId),
+              name: localStorage.getItem('nfs_debug_tg_name') || `Игрок ${debugId}`
+            };
+          }
+        } catch (_) {}
+        return { id: 'local_player', name: 'Локальный игрок' };
       }
 
-      const TELEGRAM_USER_ID = detectTelegramUserId();
+      const CURRENT_USER = detectCurrentUser();
+      const TELEGRAM_USER_ID = CURRENT_USER.id;
+
+      function isCurrentUserAdmin() {
+        return Boolean(TELEGRAM_USER_ID) && String(TELEGRAM_USER_ID) === String(ADMIN_TELEGRAM_ID);
+      }
+
       const STORAGE_KEY = `nfs_nl_assistant_v3_${TELEGRAM_USER_ID}`;
 
       function createEmptyCarProgress(car) {
@@ -510,12 +555,13 @@
 
       function loadState() {
         const fallbackCars = createInitialCars();
+        const allowedTabs = isCurrentUserAdmin() ? ['hunt', 'audit', 'guide', 'admin'] : ['hunt', 'audit', 'guide'];
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
           if (!raw) {
             return {
               userId: TELEGRAM_USER_ID,
-              roleMode: 'player',
+              roleMode: isCurrentUserAdmin() ? 'admin' : 'player',
               selectedCarId: fallbackCars[0].id,
               editedCarIds: [fallbackCars[0].id],
               activeTab: 'hunt',
@@ -555,10 +601,10 @@
 
           return {
             userId: TELEGRAM_USER_ID,
-            roleMode: parsed.roleMode === 'admin' ? 'admin' : 'player',
+            roleMode: isCurrentUserAdmin() && parsed.roleMode === 'admin' ? 'admin' : 'player',
             selectedCarId,
             editedCarIds,
-            activeTab: ['hunt', 'audit', 'guide'].includes(parsed.activeTab) ? parsed.activeTab : 'hunt',
+            activeTab: allowedTabs.includes(parsed.activeTab) ? parsed.activeTab : 'hunt',
             conversionsExpanded: Boolean(parsed.conversionsExpanded),
             dailyDropsExpanded: Boolean(parsed.dailyDropsExpanded),
             cars,
@@ -582,7 +628,7 @@
       }
 
       // =========================================================================
-      // 3B. МОДУЛЬ CLOUD STORAGE (OFFLINE-FIRST + SUPABASE REST SYNC)
+      // 3B. МОДУЛЬ CLOUD STORAGE И МОДЕРАЦИИ ПРАВОК (SUPABASE REST SYNC)
       // =========================================================================
       const CloudStorage = (function () {
         const SUPABASE_URL = 'https://jhhrjtsgippmucbdwlei.supabase.co';
@@ -631,7 +677,8 @@
           if (progressCarId && !outbox.progressCarIds.includes(progressCarId)) {
             outbox.progressCarIds.push(progressCarId);
           }
-          if (templateCarId && !outbox.templateCarIds.includes(templateCarId)) {
+          // Только реальный админ может пушить эталон напрямую в cars_templates
+          if (templateCarId && isCurrentUserAdmin() && !outbox.templateCarIds.includes(templateCarId)) {
             outbox.templateCarIds.push(templateCarId);
           }
           saveOutbox(userId, outbox);
@@ -855,9 +902,10 @@
           try {
             const remainingTemplates = [];
             for (const carId of outbox.templateCarIds) {
+              if (!isCurrentUserAdmin()) continue;
               const car = (appState.cars || []).find((c) => c.id === carId);
               if (!car) continue;
-              const adminId = car.adminTelegramId || TELEGRAM_USER_ID;
+              const adminId = car.adminTelegramId || ADMIN_TELEGRAM_ID;
               try {
                 await upsertCarTemplateRow(TELEGRAM_USER_ID, serializeCarTemplate(car, adminId));
               } catch (_) {
@@ -924,7 +972,7 @@
 
         function syncDebounced(appState, options = {}) {
           const activeCarId = appState && appState.selectedCarId;
-          const isAdminMode = appState && appState.roleMode === 'admin';
+          const isAdminMode = isCurrentUserAdmin() && appState && appState.roleMode === 'admin';
           markPendingSync(TELEGRAM_USER_ID, {
             progressCarId: options.progressCarId || activeCarId || null,
             templateCarId: options.templateCarId || (isAdminMode ? activeCarId : null)
@@ -941,6 +989,165 @@
           }, 600);
         }
 
+        // =====================================================================
+        // СИСТЕМА МОДЕРАЦИИ ПРАВОК ШАБЛОНОВ (template_suggestions)
+        // =====================================================================
+        function setByPath(obj, dotPath, newValue) {
+          const clone = JSON.parse(JSON.stringify(obj || {}));
+          const keys = String(dotPath).split('.').filter(Boolean);
+          if (!keys.length) return clone;
+          let cur = clone;
+          for (let i = 0; i < keys.length - 1; i++) {
+            const k = keys[i];
+            const nextIsIdx = /^\d+$/.test(keys[i + 1]);
+            if (cur[k] === null || cur[k] === undefined || typeof cur[k] !== 'object') {
+              cur[k] = nextIsIdx ? [] : {};
+            }
+            cur = cur[k];
+          }
+          cur[keys[keys.length - 1]] = newValue;
+          return clone;
+        }
+
+        async function submitTemplateSuggestion({ carId, fieldType, path, oldValue, newValue, label }) {
+          if (!isConfigured() || !carId || !path) return null;
+          if (String(oldValue) === String(newValue)) return null;
+
+          const body = {
+            car_id: String(carId),
+            author_tg_id: String(CURRENT_USER.id),
+            author_name: String(CURRENT_USER.name || `ID ${CURRENT_USER.id}`),
+            field_type: fieldType,
+            diff_payload: {
+              path: String(path),
+              oldValue: oldValue ?? null,
+              newValue: newValue ?? null,
+              label: String(label || path)
+            },
+            status: 'pending'
+          };
+
+          const res = await fetch(`${SUPABASE_URL}/rest/v1/template_suggestions`, {
+            method: 'POST',
+            headers: buildHeaders(TELEGRAM_USER_ID, { Prefer: 'return=representation' }),
+            body: JSON.stringify(body)
+          });
+
+          if (!res.ok) {
+            const txt = await res.text().catch(() => '');
+            throw new Error(`Ошибка отправки правки (${res.status}): ${txt}`);
+          }
+
+          const rows = await res.json().catch(() => []);
+          return Array.isArray(rows) ? rows[0] : rows;
+        }
+
+        async function fetchPendingSuggestions() {
+          if (!isConfigured() || !isCurrentUserAdmin()) return [];
+          const res = await fetch(
+            `${SUPABASE_URL}/rest/v1/template_suggestions?status=eq.pending&order=created_at.asc`,
+            { headers: buildHeaders(TELEGRAM_USER_ID) }
+          );
+          if (!res.ok) {
+            const txt = await res.text().catch(() => '');
+            throw new Error(`Не удалось загрузить очередь (${res.status}): ${txt}`);
+          }
+          const rows = await res.json();
+          return Array.isArray(rows) ? rows : [];
+        }
+
+        async function approveSuggestion(suggestion) {
+          if (!isConfigured() || !isCurrentUserAdmin() || !suggestion) return;
+          const diff = suggestion.diff_payload || {};
+          if (!diff.path) throw new Error('В заявке не указан путь diff_payload.path');
+
+          // 1. Загружаем эталонный шаблон машины из cars_templates
+          const getRes = await fetch(
+            `${SUPABASE_URL}/rest/v1/cars_templates?id=eq.${encodeURIComponent(suggestion.car_id)}&select=*`,
+            { headers: buildHeaders(TELEGRAM_USER_ID) }
+          );
+          if (!getRes.ok) throw new Error(`Ошибка чтения cars_templates (${getRes.status})`);
+          const rows = await getRes.json();
+          const tplRow = Array.isArray(rows) ? rows[0] : null;
+          if (!tplRow) throw new Error(`Машина "${suggestion.car_id}" не найдена в cars_templates`);
+
+          // 2. Применяем изменение в соответствующую jsonb-колонку
+          const parts = String(diff.path).split('.').filter(Boolean);
+          const rootCol = parts[0];
+          const subPath = parts.slice(1).join('.');
+          const patchBody = { updated_at: new Date().toISOString() };
+
+          if (['requirements_by_stars', 'daily_sub_events', 'upgrade_stages'].includes(rootCol)) {
+            patchBody[rootCol] = subPath
+              ? setByPath(tplRow[rootCol], subPath, diff.newValue)
+              : diff.newValue;
+          } else if (suggestion.field_type === 'requirement') {
+            patchBody.requirements_by_stars = setByPath(tplRow.requirements_by_stars, diff.path, diff.newValue);
+          } else if (suggestion.field_type === 'subevent') {
+            patchBody.daily_sub_events = setByPath(tplRow.daily_sub_events, diff.path, diff.newValue);
+          } else if (suggestion.field_type === 'upgrade_stage') {
+            patchBody.upgrade_stages = setByPath(tplRow.upgrade_stages, diff.path, diff.newValue);
+          } else {
+            throw new Error(`Неизвестный путь изменения: ${diff.path}`);
+          }
+
+          // 3. Обновляем эталон в cars_templates для всех игроков
+          const patchTplRes = await fetch(
+            `${SUPABASE_URL}/rest/v1/cars_templates?id=eq.${encodeURIComponent(suggestion.car_id)}`,
+            {
+              method: 'PATCH',
+              headers: buildHeaders(TELEGRAM_USER_ID, { Prefer: 'return=minimal' }),
+              body: JSON.stringify(patchTplBodyWithCompat(patchBody))
+            }
+          );
+          if (!patchTplRes.ok) {
+            const errTxt = await patchTplRes.text().catch(() => '');
+            throw new Error(`Не удалось обновить шаблон (${patchTplRes.status}): ${errTxt}`);
+          }
+
+          // 4. Меняем статус заявки на approved
+          const patchSugRes = await fetch(
+            `${SUPABASE_URL}/rest/v1/template_suggestions?id=eq.${encodeURIComponent(suggestion.id)}`,
+            {
+              method: 'PATCH',
+              headers: buildHeaders(TELEGRAM_USER_ID, { Prefer: 'return=minimal' }),
+              body: JSON.stringify({
+                status: 'approved',
+                reviewed_at: new Date().toISOString(),
+                reviewed_by: String(TELEGRAM_USER_ID)
+              })
+            }
+          );
+          if (!patchSugRes.ok) {
+            const errTxt = await patchSugRes.text().catch(() => '');
+            throw new Error(`Не удалось обновить статус заявки (${patchSugRes.status}): ${errTxt}`);
+          }
+        }
+
+        function patchTplBodyWithCompat(body) {
+          return body;
+        }
+
+        async function rejectSuggestion(suggestionId) {
+          if (!isConfigured() || !isCurrentUserAdmin() || !suggestionId) return;
+          const res = await fetch(
+            `${SUPABASE_URL}/rest/v1/template_suggestions?id=eq.${encodeURIComponent(suggestionId)}`,
+            {
+              method: 'PATCH',
+              headers: buildHeaders(TELEGRAM_USER_ID, { Prefer: 'return=minimal' }),
+              body: JSON.stringify({
+                status: 'rejected',
+                reviewed_at: new Date().toISOString(),
+                reviewed_by: String(TELEGRAM_USER_ID)
+              })
+            }
+          );
+          if (!res.ok) {
+            const errTxt = await res.text().catch(() => '');
+            throw new Error(`Не удалось отклонить заявку (${res.status}): ${errTxt}`);
+          }
+        }
+
         if (typeof window !== 'undefined') {
           window.addEventListener('online', () => {
             if (typeof state !== 'undefined') {
@@ -953,13 +1160,73 @@
           isConfigured,
           initAndSync,
           syncDebounced,
-          flushOutbox
+          flushOutbox,
+          submitTemplateSuggestion,
+          fetchPendingSuggestions,
+          approveSuggestion,
+          rejectSuggestion
         };
       })();
 
       let state = loadState();
       let pendingParsedGuide = null;
       let saveTimer = null;
+
+      // Состояние админ-очереди модерации
+      let adminQueueState = {
+        loading: false,
+        error: null,
+        items: []
+      };
+
+      function updateAdminBadgeCount(count) {
+        const badge = document.getElementById('adminPendingCountBadge');
+        if (!badge) return;
+        badge.textContent = String(count);
+        if (count > 0) {
+          badge.className = 'px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-amber-500/25 text-amber-200 border border-amber-400/40';
+        } else {
+          badge.className = 'px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30';
+        }
+      }
+
+      async function refreshAdminQueue(rerenderIfActive = true) {
+        if (!isCurrentUserAdmin()) return;
+        adminQueueState.loading = true;
+        adminQueueState.error = null;
+        if (rerenderIfActive && state.activeTab === 'admin') {
+          renderView();
+        }
+        try {
+          const items = await CloudStorage.fetchPendingSuggestions();
+          adminQueueState.items = items;
+          updateAdminBadgeCount(items.length);
+        } catch (err) {
+          adminQueueState.error = err.message || 'Ошибка загрузки очереди';
+        } finally {
+          adminQueueState.loading = false;
+          if (rerenderIfActive && state.activeTab === 'admin') {
+            renderView();
+          }
+        }
+      }
+
+      function queuePlayerSuggestion(payload) {
+        // Если правку делает сам админ в режиме админа, его изменения идут напрямую в эталон через syncDebounced
+        if (isCurrentUserAdmin() && state.roleMode === 'admin') return;
+        CloudStorage.submitTemplateSuggestion(payload)
+          .then((created) => {
+            if (created) {
+              showToast('Правка сохранена у вас и отправлена на модерацию');
+              if (isCurrentUserAdmin()) {
+                refreshAdminQueue(false);
+              }
+            }
+          })
+          .catch(() => {
+            // Офлайн или таблица ещё не создана — локальный прогресс уже сохранён
+          });
+      }
 
       function scheduleSave() {
         const badge = document.getElementById('saveBadge');
@@ -1120,14 +1387,37 @@
       // 5. ОТРИСОВКА ШАПКИ, ПЕРЕКЛЮЧАТЕЛЯ КАМПАНИЙ И ВКЛАДОК
       // =========================================================================
       function renderHeaderAndNav() {
+        const isAdmin = isCurrentUserAdmin();
+
         const roleBtn = document.getElementById('roleModeBtn');
         if (roleBtn) {
-          if (state.roleMode === 'admin') {
-            roleBtn.textContent = '🛠 Админ';
-            roleBtn.className = 'touch-btn text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-200 border border-amber-400/40';
+          if (!isAdmin) {
+            roleBtn.classList.add('hidden');
           } else {
-            roleBtn.textContent = '🎮 Игрок';
-            roleBtn.className = 'touch-btn text-[11px] font-bold px-2.5 py-1 rounded-lg bg-tg-card hover:bg-tg-cardHover text-slate-200 border border-tg-border';
+            roleBtn.classList.remove('hidden');
+            if (state.roleMode === 'admin') {
+              roleBtn.textContent = '🛠 Админ';
+              roleBtn.className = 'touch-btn text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-200 border border-amber-400/40';
+            } else {
+              roleBtn.textContent = '🎮 Игрок';
+              roleBtn.className = 'touch-btn text-[11px] font-bold px-2.5 py-1 rounded-lg bg-tg-card hover:bg-tg-cardHover text-slate-200 border border-tg-border';
+            }
+          }
+        }
+
+        const navGrid = document.getElementById('mainNavGrid');
+        const adminTabBtn = document.getElementById('navAdminTabBtn');
+        if (navGrid && adminTabBtn) {
+          if (isAdmin) {
+            navGrid.classList.remove('grid-cols-3');
+            navGrid.classList.add('grid-cols-4');
+            adminTabBtn.classList.remove('hidden');
+            adminTabBtn.classList.add('flex');
+          } else {
+            navGrid.classList.remove('grid-cols-4');
+            navGrid.classList.add('grid-cols-3');
+            adminTabBtn.classList.add('hidden');
+            adminTabBtn.classList.remove('flex');
           }
         }
 
@@ -1177,9 +1467,14 @@
         document.querySelectorAll('.nav-tab-btn').forEach((btn) => {
           const tab = btn.getAttribute('data-tab');
           const active = tab === state.activeTab;
-          btn.className = `nav-tab-btn touch-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold text-center transition ${
+          const isAdmBtn = tab === 'admin';
+          if (isAdmBtn && !isAdmin) return;
+          const baseLayout = isAdmBtn ? 'flex items-center justify-center gap-1' : '';
+          btn.className = `nav-tab-btn touch-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold text-center transition ${baseLayout} ${
             active
-              ? 'bg-tg-accent text-slate-950 shadow'
+              ? isAdmBtn
+                ? 'bg-amber-400 text-slate-950 shadow'
+                : 'bg-tg-accent text-slate-950 shadow'
               : 'text-tg-muted hover:text-white'
           }`;
         });
@@ -1588,10 +1883,13 @@
         }
 
         const strippedText = trimmed
-          .replace(/<[^>]+>/g, '\n')
+          .replace(/<[^>]+>/g, '
+')
           .replace(/&nbsp;/gi, ' ');
 
-        const lines = strippedText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        const lines = strippedText.split(/
+?
+/).map((l) => l.trim()).filter(Boolean);
         const days = currentCar.days || 5;
         const dailySubEvents = JSON.parse(JSON.stringify(getCarDailySubEvents(currentCar)));
         const requirements = emptyPartMap(0);
@@ -1927,6 +2225,210 @@
       }
 
       // =========================================================================
+      // 9B. ВКЛАДКА 4: АДМИНКА (ОЧЕРЕДЬ МОДЕРАЦИИ ПРАВОК ИГРОКОВ)
+      // =========================================================================
+      const FIELD_TYPE_BADGES = {
+        requirement: { label: 'Норма детали', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
+        subevent: { label: 'Подсобытие', cls: 'bg-violet-500/15 text-violet-300 border-violet-500/30' },
+        upgrade_stage: { label: 'Этап апа', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30' }
+      };
+
+      function formatDiffValueForAdmin(val) {
+        if (val === null || val === undefined || val === '') return '— не указано —';
+        if (PARTS_BY_ID[val]) return PARTS_BY_ID[val].name;
+        if (typeof val === 'object') return JSON.stringify(val);
+        return String(val);
+      }
+
+      function renderAdminView() {
+        if (!isCurrentUserAdmin()) {
+          return `
+            <section class="bg-tg-card border border-rose-500/30 rounded-2xl p-4 text-center">
+              <div class="text-sm font-extrabold text-rose-300">Доступ ограничен</div>
+              <div class="text-xs text-tg-muted mt-1">Этот раздел доступен только администратору шаблонов.</div>
+            </section>
+          `;
+        }
+
+        const items = adminQueueState.items || [];
+        const groupedByCar = new Map();
+        for (const item of items) {
+          const cId = String(item.car_id || 'unknown');
+          if (!groupedByCar.has(cId)) groupedByCar.set(cId, []);
+          groupedByCar.get(cId).push(item);
+        }
+
+        const groupsHtml = [];
+        for (const [carId, carItems] of groupedByCar.entries()) {
+          const carObj = state.cars.find((c) => c.id === carId);
+          const carTitle = carObj ? carObj.name : carId;
+
+          const cardsHtml = carItems.map((sug) => {
+            const diff = sug.diff_payload || {};
+            const meta = FIELD_TYPE_BADGES[sug.field_type] || {
+              label: sug.field_type || 'Правка',
+              cls: 'bg-slate-700/50 text-slate-300 border-slate-600'
+            };
+            const oldStr = formatDiffValueForAdmin(diff.oldValue);
+            const newStr = formatDiffValueForAdmin(diff.newValue);
+
+            return `
+              <div
+                data-suggestion-card="${escapeHtml(sug.id)}"
+                class="bg-tg-bg/95 border border-tg-border rounded-xl p-3 space-y-2.5"
+              >
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                  <div class="space-y-1 min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span class="font-extrabold px-2 py-0.5 rounded-md border ${meta.cls}">
+                        ${escapeHtml(meta.label)}
+                      </span>
+                      <span class="font-bold text-slate-200">
+                        ${escapeHtml(sug.author_name || 'Игрок')}
+                      </span>
+                      <span class="text-tg-muted font-mono">ID ${escapeHtml(sug.author_tg_id)}</span>
+                      ${sug.created_at ? `<span class="text-tg-muted">· ${escapeHtml(formatIsoShort(sug.created_at))}</span>` : ''}
+                    </div>
+                    <div class="text-xs sm:text-sm font-extrabold text-white">
+                      ${escapeHtml(diff.label || diff.path || 'Изменение параметра')}
+                    </div>
+                  </div>
+
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      data-admin-action="approve"
+                      data-sug-id="${escapeHtml(sug.id)}"
+                      class="admin-sug-action-btn touch-btn px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold shadow disabled:opacity-50"
+                    >
+                      Утвердить в шаблон
+                    </button>
+                    <button
+                      type="button"
+                      data-admin-action="reject"
+                      data-sug-id="${escapeHtml(sug.id)}"
+                      class="admin-sug-action-btn touch-btn px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-bold disabled:opacity-50"
+                    >
+                      Отклонить
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Было -> Стало -->
+                <div class="flex flex-wrap items-center gap-2 bg-tg-card/90 border border-tg-border/80 rounded-xl px-2.5 py-2 text-xs">
+                  <span class="text-tg-muted font-semibold">Было:</span>
+                  <span class="px-2 py-0.5 rounded-md bg-rose-950/80 border border-rose-500/30 font-mono text-rose-300 line-through">
+                    ${escapeHtml(oldStr)}
+                  </span>
+                  <span class="font-extrabold text-tg-muted">→</span>
+                  <span class="text-tg-muted font-semibold">Стало:</span>
+                  <span class="px-2 py-0.5 rounded-md bg-emerald-950/80 border border-emerald-500/30 font-mono font-extrabold text-emerald-300">
+                    ${escapeHtml(newStr)}
+                  </span>
+                </div>
+              </div>
+            `;
+          }).join('');
+
+          groupsHtml.push(`
+            <div class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2.5">
+              <div class="flex items-center justify-between border-b border-tg-border/80 pb-2">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0"></span>
+                  <h2 class="text-sm font-extrabold text-white truncate">${escapeHtml(carTitle)}</h2>
+                  <span class="text-[11px] font-mono text-tg-muted shrink-0">(${escapeHtml(carId)})</span>
+                </div>
+                <span class="px-2 py-0.5 rounded-lg bg-tg-bg border border-tg-border text-[11px] font-bold text-amber-200 shrink-0">
+                  Заявок: ${carItems.length}
+                </span>
+              </div>
+              <div class="space-y-2">
+                ${cardsHtml}
+              </div>
+            </div>
+          `);
+        }
+
+        return `
+          <section class="bg-tg-card border border-amber-400/35 rounded-2xl p-3 flex items-center justify-between gap-2">
+            <div>
+              <h1 class="text-base font-extrabold text-white">Админка · Очередь правок</h1>
+              <p class="text-[11px] text-tg-muted">
+                Ожидают проверки: <b class="text-amber-300">${items.length}</b> · Telegram ID: <span class="font-mono">${escapeHtml(TELEGRAM_USER_ID)}</span>
+              </p>
+            </div>
+            <button
+              id="refreshAdminQueueBtn"
+              type="button"
+              class="touch-btn px-3 py-2 rounded-xl bg-tg-bg hover:bg-slate-800 border border-tg-border text-xs font-bold text-sky-300 shrink-0"
+            >
+              ${adminQueueState.loading ? 'Обновление...' : 'Обновить'}
+            </button>
+          </section>
+
+          ${adminQueueState.error ? `
+            <section class="bg-rose-500/10 border border-rose-500/35 rounded-2xl p-3 text-xs text-rose-300">
+              ${escapeHtml(adminQueueState.error)}
+            </section>
+          ` : ''}
+
+          ${adminQueueState.loading && items.length === 0 ? `
+            <section class="bg-tg-card border border-tg-border rounded-2xl p-6 text-center text-xs text-tg-muted">
+              Загружаем предложенные изменения из Supabase...
+            </section>
+          ` : items.length === 0 ? `
+            <section class="bg-tg-card border border-dashed border-tg-border rounded-2xl p-8 text-center space-y-1">
+              <div class="text-sm font-extrabold text-slate-200">Очередь модерации пуста</div>
+              <div class="text-xs text-tg-muted">
+                Когда игроки изменят норму детали, подсобытие или этап апа у себя, заявки появятся здесь.
+              </div>
+            </section>
+          ` : `
+            <section class="space-y-3">
+              ${groupsHtml.join('')}
+            </section>
+          `}
+        `;
+      }
+
+      function bindAdminEvents() {
+        const refreshBtn = document.getElementById('refreshAdminQueueBtn');
+        if (refreshBtn) {
+          refreshBtn.addEventListener('click', () => {
+            refreshAdminQueue(true);
+          });
+        }
+
+        document.querySelectorAll('.admin-sug-action-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const action = btn.getAttribute('data-admin-action');
+            const sugId = btn.getAttribute('data-sug-id');
+            const sug = (adminQueueState.items || []).find((x) => String(x.id) === String(sugId));
+            if (!sug) return;
+
+            const card = btn.closest('[data-suggestion-card]');
+            const btns = card ? card.querySelectorAll('.admin-sug-action-btn') : [btn];
+            btns.forEach((b) => (b.disabled = true));
+
+            try {
+              if (action === 'approve') {
+                await CloudStorage.approveSuggestion(sug);
+                showToast('Правка утверждена в эталонный шаблон');
+                await CloudStorage.initAndSync(state, () => renderView());
+              } else if (action === 'reject') {
+                await CloudStorage.rejectSuggestion(sug.id);
+                showToast('Заявка отклонена');
+              }
+              await refreshAdminQueue(true);
+            } catch (err) {
+              showToast(`Ошибка: ${err.message || 'сбой модерации'}`);
+              btns.forEach((b) => (b.disabled = false));
+            }
+          });
+        });
+      }
+
+      // =========================================================================
       // 10. ПРИМЕНЕНИЕ КАСКАДНОЙ ОТМЕТКИ СОБЫТИЙ ДНЯ
       // =========================================================================
       function applyCompletedEventsUpTo(car, prog, day, targetCount) {
@@ -1980,6 +2482,9 @@
         } else if (state.activeTab === 'audit') {
           mainEl.innerHTML = renderAuditView(car, prog);
           bindAuditEvents(car, prog);
+        } else if (state.activeTab === 'admin' && isCurrentUserAdmin()) {
+          mainEl.innerHTML = renderAdminView();
+          bindAdminEvents();
         } else {
           mainEl.innerHTML = renderGuideView(car, prog);
           bindGuideEvents(car, prog);
@@ -2108,12 +2613,41 @@
         document.querySelectorAll('.stage-sys-fill-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
             const sysKey = btn.getAttribute('data-stage-sys-fill');
-            const activeStage = (prog.upgradeStages || []).find((s) => s.id === prog.selectedStageId);
+            const stages = prog.upgradeStages || [];
+            const stageIdx = stages.findIndex((s) => s.id === prog.selectedStageId);
+            const activeStage = stageIdx >= 0 ? stages[stageIdx] : null;
             if (!activeStage) return;
             const seg = PARTS_CATALOG.find((p) => p.system === sysKey && p.tier === 1);
             const cmp = PARTS_CATALOG.find((p) => p.system === sysKey && p.tier === 2);
-            if (seg) activeStage.parts[seg.id] = (Number(activeStage.parts[seg.id]) || 0) + 1;
-            if (cmp) activeStage.parts[cmp.id] = (Number(activeStage.parts[cmp.id]) || 0) + 1;
+            if (seg) {
+              const oldSeg = Number(activeStage.parts[seg.id]) || 0;
+              const newSeg = oldSeg + 1;
+              activeStage.parts[seg.id] = newSeg;
+              queuePlayerSuggestion({
+                carId: car.id,
+                fieldType: 'upgrade_stage',
+                path: `upgrade_stages.${stageIdx}.parts.${seg.id}`,
+                oldValue: oldSeg,
+                newValue: newSeg,
+                label: `${activeStage.label} · ${seg.name}`
+              });
+            }
+            if (cmp) {
+              const oldCmp = Number(activeStage.parts[cmp.id]) || 0;
+              const newCmp = oldCmp + 1;
+              activeStage.parts[cmp.id] = newCmp;
+              queuePlayerSuggestion({
+                carId: car.id,
+                fieldType: 'upgrade_stage',
+                path: `upgrade_stages.${stageIdx}.parts.${cmp.id}`,
+                oldValue: oldCmp,
+                newValue: newCmp,
+                label: `${activeStage.label} · ${cmp.name}`
+              });
+            }
+            if (isCurrentUserAdmin() && state.roleMode === 'admin') {
+              car.upgradeStages = JSON.parse(JSON.stringify(stages));
+            }
             markCarEdited(car.id);
             scheduleSave();
             renderView();
@@ -2129,9 +2663,24 @@
             if (!part || !delta) return;
 
             if (target === 'stage') {
-              const activeStage = (prog.upgradeStages || []).find((s) => s.id === prog.selectedStageId);
+              const stages = prog.upgradeStages || [];
+              const stageIdx = stages.findIndex((s) => s.id === prog.selectedStageId);
+              const activeStage = stageIdx >= 0 ? stages[stageIdx] : null;
               if (!activeStage) return;
-              activeStage.parts[partId] = Math.max(0, (Number(activeStage.parts[partId]) || 0) + delta);
+              const oldVal = Number(activeStage.parts[partId]) || 0;
+              const newVal = Math.max(0, oldVal + delta);
+              activeStage.parts[partId] = newVal;
+              if (isCurrentUserAdmin() && state.roleMode === 'admin') {
+                car.upgradeStages = JSON.parse(JSON.stringify(stages));
+              }
+              queuePlayerSuggestion({
+                carId: car.id,
+                fieldType: 'upgrade_stage',
+                path: `upgrade_stages.${stageIdx}.parts.${partId}`,
+                oldValue: oldVal,
+                newValue: newVal,
+                label: `${activeStage.label} · ${part.name}`
+              });
             } else {
               prog.warehouseStock[partId] = Math.max(0, (Number(prog.warehouseStock[partId]) || 0) + delta);
               pushHistory(prog, `Склад: ${part.name} ${delta > 0 ? '+1' : '−1'}`);
@@ -2186,7 +2735,22 @@
             const evNum = Number(sel.getAttribute('data-subevent-select')) || 1;
             const subEventsMap = getCarDailySubEvents(car);
             if (subEventsMap[selectedDay] && subEventsMap[selectedDay][evNum - 1]) {
-              subEventsMap[selectedDay][evNum - 1].partId = sel.value || null;
+              const oldPartId = subEventsMap[selectedDay][evNum - 1].partId || null;
+              const newPartId = sel.value || null;
+              subEventsMap[selectedDay][evNum - 1].partId = newPartId;
+
+              const oldPartName = oldPartId && PARTS_BY_ID[oldPartId] ? PARTS_BY_ID[oldPartId].name : 'Без детали';
+              const newPartName = newPartId && PARTS_BY_ID[newPartId] ? PARTS_BY_ID[newPartId].name : 'Без детали';
+
+              queuePlayerSuggestion({
+                carId: car.id,
+                fieldType: 'subevent',
+                path: `daily_sub_events.${selectedDay}.${evNum - 1}.partId`,
+                oldValue: oldPartId,
+                newValue: newPartId,
+                label: `День ${selectedDay}, Событие ${evNum}: ${oldPartName} → ${newPartName}`
+              });
+
               markCarEdited(car.id);
               scheduleSave();
               renderView();
@@ -2221,13 +2785,56 @@
         if (applyParsedBtn) {
           applyParsedBtn.addEventListener('click', () => {
             if (!pendingParsedGuide) return;
+            const oldDays = car.days;
+            const oldSubEvents = JSON.parse(JSON.stringify(car.dailySubEvents || {}));
+            const sk = String(pendingParsedGuide.targetStars || prog.targetStars || 4);
+            const oldReqs = JSON.parse(JSON.stringify((car.requirementsByStars && car.requirementsByStars[sk]) || {}));
+
             car.days = pendingParsedGuide.days;
             car.dailySubEvents = pendingParsedGuide.dailySubEvents;
             car.dailyFixedDrops = pendingParsedGuide.dailyFixedDrops;
+
+            // Отправляем в модерацию изменённые привязки подсобытий
+            for (let d = 1; d <= car.days; d++) {
+              const newList = car.dailySubEvents[d] || [];
+              const oldList = oldSubEvents[d] || [];
+              newList.forEach((ev, idx) => {
+                const prevPart = oldList[idx] ? oldList[idx].partId || null : null;
+                const nextPart = ev.partId || null;
+                if (prevPart !== nextPart) {
+                  const p1 = prevPart && PARTS_BY_ID[prevPart] ? PARTS_BY_ID[prevPart].name : 'Без детали';
+                  const p2 = nextPart && PARTS_BY_ID[nextPart] ? PARTS_BY_ID[nextPart].name : 'Без детали';
+                  queuePlayerSuggestion({
+                    carId: car.id,
+                    fieldType: 'subevent',
+                    path: `daily_sub_events.${d}.${idx}.partId`,
+                    oldValue: prevPart,
+                    newValue: nextPart,
+                    label: `День ${d}, Событие ${idx + 1}: ${p1} → ${p2}`
+                  });
+                }
+              });
+            }
+
             if (pendingParsedGuide.foundAnyReq) {
-              const sk = String(pendingParsedGuide.targetStars || prog.targetStars || 4);
               if (!car.requirementsByStars) car.requirementsByStars = {};
-              car.requirementsByStars[sk] = clonePartMap(pendingParsedGuide.requirements, 0);
+              const nextReqs = clonePartMap(pendingParsedGuide.requirements, 0);
+              car.requirementsByStars[sk] = nextReqs;
+
+              for (const part of PARTS_CATALOG) {
+                const prevQty = Number(oldReqs[part.id] || 0);
+                const nextQty = Number(nextReqs[part.id] || 0);
+                if (prevQty !== nextQty) {
+                  queuePlayerSuggestion({
+                    carId: car.id,
+                    fieldType: 'requirement',
+                    path: `requirements_by_stars.${sk}.${part.id}`,
+                    oldValue: prevQty,
+                    newValue: nextQty,
+                    label: `${part.name} (${sk}★)`
+                  });
+                }
+              }
             }
             if (Array.isArray(pendingParsedGuide.upgradeStages) && pendingParsedGuide.upgradeStages.length) {
               car.upgradeStages = pendingParsedGuide.upgradeStages;
@@ -2283,7 +2890,8 @@
               '',
               '🔧 Этапы апов:',
               ...stageLines
-            ].join('\n');
+            ].join('
+');
 
             copyTextSafe(text, 'Гайд и этапы апов скопированы');
           });
@@ -2345,10 +2953,11 @@
         const roleBtn = document.getElementById('roleModeBtn');
         if (roleBtn) {
           roleBtn.addEventListener('click', () => {
+            if (!isCurrentUserAdmin()) return;
             state.roleMode = state.roleMode === 'admin' ? 'player' : 'admin';
             scheduleSave();
             renderView();
-            showToast(state.roleMode === 'admin' ? 'Режим: 🛠 Админ' : 'Режим: 🎮 Игрок');
+            showToast(state.roleMode === 'admin' ? 'Режим: 🛠 Админ (прямая запись в эталон)' : 'Режим: 🎮 Игрок (правки через модерацию)');
           });
         }
 
@@ -2365,10 +2974,14 @@
         document.querySelectorAll('.nav-tab-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
             const tab = btn.getAttribute('data-tab');
+            if (tab === 'admin' && !isCurrentUserAdmin()) return;
             if (tab) {
               state.activeTab = tab;
               scheduleSave();
               renderView();
+              if (tab === 'admin') {
+                refreshAdminQueue(true);
+              }
             }
           });
         });
@@ -2421,6 +3034,7 @@
             const targetStars = Number(starsSelect ? starsSelect.value : 4) || 4;
             const preset = presetSelect ? presetSelect.value : 'sport_7d';
             const reqsByStars = buildPresetRequirements(preset);
+            const baseStarMap = clonePartMap(reqsByStars[String(targetStars)] || {}, 0);
 
             const customStarMap = emptyPartMap(0);
             document.querySelectorAll('[data-new-req-part]').forEach((inp) => {
@@ -2439,13 +3053,36 @@
               dailySubEvents: buildDefaultSubEventsForCar(days),
               dailyFixedDrops: {},
               upgradeStages: createDefaultUpgradeStages(days),
-              adminTelegramId: state.roleMode === 'admin' ? TELEGRAM_USER_ID : null
+              adminTelegramId: isCurrentUserAdmin() ? TELEGRAM_USER_ID : null
             };
 
             state.cars.push(newCar);
             state.progressByCar[newId] = createEmptyCarProgress(newCar);
             state.selectedCarId = newId;
             markCarEdited(newId);
+
+            // Если создано на базе существующей машины с тем же именем и изменены нормы — отправим в модерацию
+            const existingSameCar = state.cars.find(
+              (c) => c.id !== newId && c.name.trim().toLowerCase() === name.toLowerCase()
+            );
+            if (existingSameCar) {
+              const sk = String(targetStars);
+              const existingReqs = (existingSameCar.requirementsByStars && existingSameCar.requirementsByStars[sk]) || baseStarMap;
+              for (const part of PARTS_CATALOG) {
+                const prevQty = Number(existingReqs[part.id] || 0);
+                const nextQty = Number(customStarMap[part.id] || 0);
+                if (prevQty !== nextQty) {
+                  queuePlayerSuggestion({
+                    carId: existingSameCar.id,
+                    fieldType: 'requirement',
+                    path: `requirements_by_stars.${sk}.${part.id}`,
+                    oldValue: prevQty,
+                    newValue: nextQty,
+                    label: `${part.name} (${sk}★)`
+                  });
+                }
+              }
+            }
 
             if (nameInput) nameInput.value = '';
             closeModal();
@@ -2473,6 +3110,10 @@
         CloudStorage.initAndSync(state, () => {
           renderView();
         });
+
+        if (isCurrentUserAdmin()) {
+          refreshAdminQueue(true);
+        }
       });
     })();
   </script>
