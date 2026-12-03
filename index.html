@@ -497,27 +497,73 @@
       // 3. СОСТОЯНИЕ И LOCALSTORAGE (С ПРИВЯЗКОЙ К TELEGRAM USER ID)
       // =========================================================================
       function detectCurrentUser() {
-        try {
-          const tgUser = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe && window.Telegram.WebApp.initDataUnsafe.user;
-          if (tgUser && tgUser.id) {
-            const fullName = [tgUser.first_name, tgUser.last_name].filter(Boolean).join(' ').trim();
-            return {
-              id: String(tgUser.id),
-              name: tgUser.username ? `@${tgUser.username}` : (fullName || `Игрок ${tgUser.id}`)
-            };
+            // 1. Стандартный путь Telegram WebApp
+            try {
+              const tgUser =
+                window.Telegram &&
+                window.Telegram.WebApp &&
+                window.Telegram.WebApp.initDataUnsafe &&
+                window.Telegram.WebApp.initDataUnsafe.user;
+              if (tgUser && tgUser.id) {
+                const fullName = [tgUser.first_name, tgUser.last_name]
+                  .filter(Boolean)
+                  .join(' ')
+                  .trim();
+                return {
+                  id: String(tgUser.id),
+                  name: tgUser.username ? `@${tgUser.username}` : fullName || `Игрок ${tgUser.id}`,
+                };
+              }
+            } catch (_) {}
+          
+            // 2. Запасной вариант: парсим user из initData, если initDataUnsafe.user пуст
+            try {
+              const rawInitData = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData;
+              if (rawInitData) {
+                const params = new URLSearchParams(rawInitData);
+                const userJson = params.get('user');
+                if (userJson) {
+                  const parsedUser = JSON.parse(userJson);
+                  if (parsedUser && parsedUser.id) {
+                    const fullName = [parsedUser.first_name, parsedUser.last_name]
+                      .filter(Boolean)
+                      .join(' ')
+                      .trim();
+                    return {
+                      id: String(parsedUser.id),
+                      name: parsedUser.username
+                        ? `@${parsedUser.username}`
+                        : fullName || `Игрок ${parsedUser.id}`,
+                    };
+                  }
+                }
+              }
+            } catch (_) {}
+          
+            // 3. Параметр ?tg_id= в URL страницы/iframe
+            try {
+              const urlId = new URLSearchParams(window.location.search).get('tg_id');
+              if (urlId) {
+                return {
+                  id: String(urlId).trim(),
+                  name: `Игрок ${String(urlId).trim()}`,
+                };
+              }
+            } catch (_) {}
+          
+            // 4. Отладочный ID в localStorage
+            try {
+              const debugId = localStorage.getItem('nfs_debug_tg_id');
+              if (debugId) {
+                return {
+                  id: String(debugId),
+                  name: localStorage.getItem('nfs_debug_tg_name') || `Игрок ${debugId}`,
+                };
+              }
+            } catch (_) {}
+          
+            return { id: 'local_player', name: 'Локальный игрок' };
           }
-        } catch (_) {}
-        try {
-          const debugId = localStorage.getItem('nfs_debug_tg_id');
-          if (debugId) {
-            return {
-              id: String(debugId),
-              name: localStorage.getItem('nfs_debug_tg_name') || `Игрок ${debugId}`
-            };
-          }
-        } catch (_) {}
-        return { id: 'local_player', name: 'Локальный игрок' };
-      }
 
       const CURRENT_USER = detectCurrentUser();
       const TELEGRAM_USER_ID = CURRENT_USER.id;
