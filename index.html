@@ -118,6 +118,7 @@
 
     <!-- Быстрое переключение редактируемых кампаний -->
     <div id="editedCampaignsBar" class="max-w-3xl mx-auto px-3 pb-2"></div>
+    <div id="carModerationBar" class="max-w-3xl mx-auto px-3 pb-2"></div>
 
     <!-- Навигация по разделам -->
     <nav class="max-w-3xl mx-auto px-3 pb-2.5">
@@ -681,8 +682,12 @@
               ? c.dailySubEvents
               : buildDefaultSubEventsForCar(safeDays);
             const stages = normalizeUpgradeStagesList(c.upgradeStages, safeDays);
+            const knownBundledIds = fallbackCars.map((item) => String(item.id));
+            const legacyPersonal = !knownBundledIds.includes(String(c.id)) && /_[a-z0-9]{6,}$/i.test(String(c.id));
             return {
               ...c,
+              isPersonal: c.isPersonal === true || legacyPersonal,
+              moderationStatus: c.moderationStatus || (legacyPersonal ? 'draft' : null),
               days: safeDays,
               dailySubEvents: subEvs,
               dailyFixedDrops: computeFixedDropsFromSubEvents(safeDays, subEvs, c.dailyFixedDrops || {}),
@@ -976,13 +981,21 @@
             const tpl = templatesById.get(localCar.id);
             if (!tpl) return localCar;
             const progRow = progressByCarId.get(localCar.id);
-            return applyOverridesToCar(tpl, progRow && progRow.custom_overrides);
+            return {
+              ...applyOverridesToCar(tpl, progRow && progRow.custom_overrides),
+              isPersonal: false,
+              moderationStatus: 'approved'
+            };
           });
 
           for (const [tplId, tpl] of templatesById.entries()) {
             if (!nextCars.some((c) => c.id === tplId)) {
               const progRow = progressByCarId.get(tplId);
-              nextCars.push(applyOverridesToCar(tpl, progRow && progRow.custom_overrides));
+              nextCars.push({
+                ...applyOverridesToCar(tpl, progRow && progRow.custom_overrides),
+                isPersonal: false,
+                moderationStatus: 'approved'
+              });
             }
           }
 
@@ -1092,6 +1105,7 @@
             updateBadge('Синхронизация...', 'sync');
             const cloudPayload = await fetchCloudData(TELEGRAM_USER_ID);
             mergeCloudIntoState(appState, cloudPayload);
+            await refreshCarModerationStatuses(appState);
             try {
               localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
             } catch (_) {}
@@ -1158,10 +1172,20 @@
 
         async function submitNewCarSuggestion(car) {
           if (!isConfigured()) throw new Error('Облачное хранилище не настроено');
-          if (!car || !car.id || !car.name) throw new Error('Не хватает данных новой машины');
+          if (!car || !car.id || !car.name) throw new Error('Не хватает данных машины');
           if (!/^\d+$/.test(String(TELEGRAM_USER_ID || ''))) {
-            throw new Error('Не удалось определить числовой Telegram ID. Открой приложение через кнопку бота в Telegram и повтори отправку. Машина сохранена только в твоём личном списке.');
+            throw new Error('Не удалось определить числовой Telegram ID. Открой приложение через кнопку бота в Telegram.');
           }
+
+          const query = `${SUPABASE_URL}/rest/v1/template_suggestions?select=id,status&car_id=eq.${encodeURIComponent(String(car.id))}&author_tg_id=eq.${encodeURIComponent(String(TELEGRAM_USER_ID))}&status=eq.pending&field_type=eq.new_car`;
+          const existingRes = await fetch(query, { headers: buildHeaders(TELEGRAM_USER_ID) });
+          if (!existingRes.ok) {
+            const txt = await existingRes.text().catch(() => '');
+            throw new Error(`Не удалось проверить существующую заявку (${existingRes.status}): ${txt}`);
+          }
+          const existing = await existingRes.json().catch(() => []);
+          if (Array.isArray(existing) && existing.length) return existing[0];
+
           const safeDays = normalizeDaysCount(car.days, 7);
           const stages = normalizeUpgradeStagesList(car.upgradeStages, safeDays);
           const template = {
@@ -1194,6 +1218,39 @@
           return Array.isArray(rows) ? rows[0] : rows;
         }
 
+        async function removePendingCarSuggestion(carId) {
+          const url = `${SUPABASE_URL}/rest/v1/template_suggestions?car_id=eq.${encodeURIComponent(String(carId))}&author_tg_id=eq.${encodeURIComponent(String(TELEGRAM_USER_ID))}&field_type=eq.new_car&status=eq.pending`;
+          const res = await fetch(url, {
+            method: 'DELETE',
+            headers: buildHeaders(TELEGRAM_USER_ID, { Prefer: 'return=minimal' })
+          });
+          if (!res.ok) {
+            const txt = await res.text().catch(() => '');
+            throw new Error(`Не удалось отменить заявку перед удалением (${res.status}): ${txt}`);
+          }
+        }
+
+        async function refreshCarModerationStatuses(appState) {
+          if (!isConfigured() || !/^\d+$/.test(String(TELEGRAM_USER_ID || ''))) return;
+          const url = `${SUPABASE_URL}/rest/v1/template_suggestions?select=car_id,status,created_at&author_tg_id=eq.${encodeURIComponent(String(TELEGRAM_USER_ID))}&field_type=eq.new_car&order=created_at.desc`;
+          try {
+            const res = await fetch(url, { headers: buildHeaders(TELEGRAM_USER_ID) });
+            if (!res.ok) return;
+            const rows = await res.json().catch(() => []);
+            const latestByCar = new Map();
+            for (const row of Array.isArray(rows) ? rows : []) {
+              if (!latestByCar.has(String(row.car_id))) latestByCar.set(String(row.car_id), row);
+            }
+            for (const car of appState.cars || []) {
+              if (car.isPersonal !== true) continue;
+              const row = latestByCar.get(String(car.id));
+              if (row && ['pending', 'rejected', 'approved'].includes(String(row.status))) {
+                car.moderationStatus = String(row.status);
+              }
+            }
+          } catch (_) {}
+        }
+
         if (typeof window !== 'undefined') {
           window.addEventListener('online', () => {
             if (typeof state !== 'undefined') {
@@ -1208,7 +1265,9 @@
           syncDebounced,
           flushOutbox,
           submitTemplateSuggestion,
-          submitNewCarSuggestion
+          submitNewCarSuggestion,
+          removePendingCarSuggestion,
+          refreshCarModerationStatuses
         };
       })();
 
@@ -1427,6 +1486,73 @@
           carSelect.innerHTML = state.cars
             .map((c) => `<option value="${escapeHtml(c.id)}" ${c.id === state.selectedCarId ? 'selected' : ''}>${escapeHtml(c.name)} (${c.days}д)</option>`)
             .join('');
+        }
+
+        const moderationBar = document.getElementById('carModerationBar');
+        if (moderationBar) {
+          const selectedCar = state.cars.find((c) => String(c.id) === String(state.selectedCarId));
+          if (!selectedCar) {
+            moderationBar.innerHTML = '';
+          } else {
+            const isPersonal = selectedCar.isPersonal === true;
+            const status = selectedCar.moderationStatus || (isPersonal ? 'draft' : 'approved');
+            const statusInfo = status === 'pending'
+              ? ['На модерации', 'bg-amber-500/15 text-amber-200 border-amber-400/30']
+              : status === 'rejected'
+                ? ['Отклонена', 'bg-rose-500/15 text-rose-200 border-rose-400/30']
+                : isPersonal
+                  ? ['Личная · не шаблон', 'bg-slate-500/15 text-slate-200 border-slate-400/30']
+                  : ['Общий шаблон', 'bg-emerald-500/15 text-emerald-200 border-emerald-400/30'];
+            moderationBar.innerHTML = `
+              <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-tg-card border border-tg-border px-3 py-2">
+                <span class="text-[11px] font-bold rounded-lg border px-2 py-1 ${statusInfo[1]}">${statusInfo[0]}</span>
+                <div class="flex items-center gap-1.5">
+                  ${isPersonal && status !== 'pending' ? `<button id="submitCarModerationBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-sky-500/15 border border-sky-400/30 text-sky-200 text-[11px] font-bold">${status === 'rejected' ? 'Отправить повторно' : 'На модерацию'}</button>` : ''}
+                  ${isPersonal ? '<button id="deletePersonalCarBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-400/25 text-rose-200 text-[11px] font-bold">Удалить</button>' : ''}
+                </div>
+              </div>`;
+            const submitBtn = document.getElementById('submitCarModerationBtn');
+            if (submitBtn) submitBtn.addEventListener('click', async () => {
+              submitBtn.disabled = true;
+              submitBtn.textContent = 'Отправка...';
+              try {
+                await CloudStorage.submitNewCarSuggestion(selectedCar);
+                selectedCar.moderationStatus = 'pending';
+                scheduleSave();
+                renderView();
+                showToast('Заявка отправлена на модерацию');
+              } catch (err) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Повторить отправку';
+                window.alert(err.message || 'Не удалось отправить заявку');
+              }
+            });
+            const deleteBtn = document.getElementById('deletePersonalCarBtn');
+            if (deleteBtn) deleteBtn.addEventListener('click', async () => {
+              if (!window.confirm(`Удалить личную машину «${selectedCar.name}» и её прогресс?`)) return;
+              deleteBtn.disabled = true;
+              try {
+                if (selectedCar.moderationStatus === 'pending') {
+                  await CloudStorage.removePendingCarSuggestion(selectedCar.id);
+                }
+                state.cars = state.cars.filter((c) => String(c.id) !== String(selectedCar.id));
+                delete state.progressByCar[selectedCar.id];
+                state.editedCarIds = (state.editedCarIds || []).filter((id) => String(id) !== String(selectedCar.id));
+                if (!state.cars.length) {
+                  const fallback = createInitialCars()[0];
+                  state.cars = [fallback];
+                  state.progressByCar[fallback.id] = createEmptyCarProgress(fallback);
+                }
+                state.selectedCarId = state.cars[0].id;
+                scheduleSave();
+                renderView();
+                showToast('Личная машина удалена');
+              } catch (err) {
+                deleteBtn.disabled = false;
+                window.alert(err.message || 'Не удалось удалить машину');
+              }
+            });
+          }
         }
 
         const campaignsBar = document.getElementById('editedCampaignsBar');
@@ -3090,7 +3216,9 @@
               dailySubEvents: subEvents,
               dailyFixedDrops: computeFixedDropsFromSubEvents(days, subEvents, {}),
               upgradeStages: createDefaultUpgradeStages(days),
-              adminTelegramId: isCurrentUserAdmin() ? TELEGRAM_USER_ID : null
+              adminTelegramId: isCurrentUserAdmin() ? TELEGRAM_USER_ID : null,
+              isPersonal: true,
+              moderationStatus: 'draft'
             };
 
             state.cars.unshift(newCar);
@@ -3106,8 +3234,15 @@
             renderView();
             showToast(`Машина «${carName}» добавлена. Отправляем на проверку...`);
             CloudStorage.submitNewCarSuggestion(newCar)
-              .then(() => showToast(`«${carName}» отправлена администратору на проверку`))
+              .then(() => {
+                newCar.moderationStatus = 'pending';
+                scheduleSave();
+                renderView();
+                showToast(`«${carName}» отправлена администратору на проверку`);
+              })
               .catch((err) => {
+                newCar.moderationStatus = 'draft';
+                scheduleSave();
                 const message = err && err.message
                   ? err.message
                   : 'Неизвестная ошибка отправки заявки';
