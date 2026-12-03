@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="ru" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NFS No Limits — Админка шаблонов и модерации</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif']
+          },
+          colors: {
+            tg: {
+              bg: '#0b1120',
+              card: '#141e33',
+              cardHover: '#1c2942',
+              border: '#283856',
+              accent: '#f59e0b',
+              sky: '#38bdf8',
+              text: '#f1f5f9',
+              muted: '#94a3b8'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: #0b1120;
+      color: #f1f5f9;
+      font-family: 'Inter', system-ui, sans-serif;
+      overflow-x: hidden;
+    }
+    .touch-btn {
+      transition: transform 0.08s ease, background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .touch-btn:active {
+      transform: scale(0.96);
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-tg-bg text-tg-text flex flex-col">
+  <header class="sticky top-0 z-30 bg-tg-bg/95 backdrop-blur border-b border-tg-border">
+    <div class="max-w-4xl mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center font-extrabold text-xs text-slate-950 shrink-0 shadow">
+          ADM
+        </div>
+        <div class="min-w-0">
+          <div class="text-[11px] uppercase tracking-wider text-amber-300 font-bold leading-tight">
+            NFS No Limits · Панель администратора
+          </div>
+          <div class="text-xs text-tg-muted truncate">
+            ID: <span id="headerUserId" class="font-mono text-slate-200">—</span> · <span id="headerAuthStatus" class="font-semibold">—</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <a
+          href="./index.html"
+          class="touch-btn text-xs font-bold px-2.5 py-1.5 rounded-xl bg-tg-card hover:bg-tg-cardHover border border-tg-border text-tg-sky"
+        >
+          ← К игроку
+        </a>
+        <button
+          id="refreshAllBtn"
+          type="button"
+          class="touch-btn text-xs font-bold px-3 py-1.5 rounded-xl bg-tg-card hover:bg-tg-cardHover border border-tg-border text-white"
+        >
+          Обновить
+        </button>
+      </div>
+    </div>
+
+    <nav class="max-w-4xl mx-auto px-3 pb-2.5">
+      <div class="grid grid-cols-3 gap-1.5 bg-tg-card p-1 rounded-2xl border border-tg-border">
+        <button
+          type="button"
+          data-adm-tab="moderation"
+          class="adm-tab-btn touch-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition"
+        >
+          <span>Модерация</span>
+          <span
+            id="pendingBadge"
+            class="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-amber-500/20 text-amber-200 border border-amber-400/40"
+          >0</span>
+        </button>
+        <button
+          type="button"
+          data-adm-tab="templates"
+          class="adm-tab-btn touch-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold text-center transition"
+        >
+          Шаблоны машин
+        </button>
+        <button
+          type="button"
+          data-adm-tab="parser"
+          class="adm-tab-btn touch-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold text-center transition"
+        >
+          Парсер гайдов
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <main id="adminMain" class="flex-1 max-w-4xl w-full mx-auto px-3 pt-3 pb-20 space-y-3"></main>
+
+  <div
+    id="toastContainer"
+    class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-opacity duration-200 opacity-0"
+  >
+    <div
+      id="toastText"
+      class="bg-slate-900/95 border border-amber-400/45 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-2xl shadow-xl"
+    ></div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const ADMIN_TELEGRAM_ID = '697614248';
+      const SUPABASE_URL = 'https://jhhrjtsgippmucbdwlei.supabase.co';
+      const SUPABASE_ANON_KEY = 'sb_publishable_0P7GTxtkzRVPLFWsGtNqPQ_lEsjvVlp';
+
+      const SYSTEMS = [
+        { key: 'engine', name: 'Двигатель', short: 'Двиг.', badge: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
+        { key: 'turbo', name: 'Турбо', short: 'Турбо', badge: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
+        { key: 'transmission', name: 'Трансмиссия', short: 'КПП', badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
+        { key: 'wheels', name: 'Колёса', short: 'Колёса', badge: 'bg-sky-500/20 text-sky-300 border-sky-500/30' },
+        { key: 'ecu', name: 'ЭБУ', short: 'ЭБУ', badge: 'bg-violet-500/20 text-violet-300 border-violet-500/30' },
+        { key: 'nitro', name: 'Нитро', short: 'Нитро', badge: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' }
+      ];
+
+      const PARTS_CATALOG = [
+        { id: 'eng_1', system: 'engine', tier: 1, tierLabel: 'Сегмент', name: 'Сегмент двигателя', aliases: ['сегмент двигателя', 'сегмент двиг', 'маховик'] },
+        { id: 'eng_2', system: 'engine', tier: 2, tierLabel: 'Компонент', name: 'Компонент двигателя', aliases: ['компонент двигателя', 'компонент двиг', 'впускной коллектор', 'коллектор'] },
+        { id: 'eng_3', system: 'engine', tier: 3, tierLabel: 'Переделка', name: 'Переделочник двигателя', aliases: ['переделочник двигателя', 'переделка двигателя', 'комплект двигателя'] },
+
+        { id: 'trb_1', system: 'turbo', tier: 1, tierLabel: 'Сегмент', name: 'Сегмент турбо', aliases: ['сегмент турбо', 'упорный стакан', 'стакан'] },
+        { id: 'trb_2', system: 'turbo', tier: 2, tierLabel: 'Компонент', name: 'Компонент турбо', aliases: ['компонент турбо', 'крыльчатка'] },
+        { id: 'trb_3', system: 'turbo', tier: 3, tierLabel: 'Переделка', name: 'Переделочник турбо', aliases: ['переделочник турбо', 'переделка турбо', 'комплект турбо'] },
+
+        { id: 'trn_1', system: 'transmission', tier: 1, tierLabel: 'Сегмент', name: 'Сегмент трансмиссии', aliases: ['сегмент трансмиссии', 'сегмент кпп', 'входной вал', 'вал'] },
+        { id: 'trn_2', system: 'transmission', tier: 2, tierLabel: 'Компонент', name: 'Компонент трансмиссии', aliases: ['компонент трансмиссии', 'компонент кпп', 'диск сцепления', 'сцепление'] },
+        { id: 'trn_3', system: 'transmission', tier: 3, tierLabel: 'Переделка', name: 'Переделочник трансмиссии', aliases: ['переделочник трансмиссии', 'переделочник кпп', 'переделка кпп', 'комплект трансмиссии'] },
+
+        { id: 'whl_1', system: 'wheels', tier: 1, tierLabel: 'Сегмент', name: 'Сегмент колёс', aliases: ['сегмент колёс', 'сегмент колес', 'протектор'] },
+        { id: 'whl_2', system: 'wheels', tier: 2, tierLabel: 'Компонент', name: 'Компонент колёс', aliases: ['компонент колёс', 'компонент колес', 'тормозной диск'] },
+        { id: 'whl_3', system: 'wheels', tier: 3, tierLabel: 'Переделка', name: 'Переделочник колёс', aliases: ['переделочник колёс', 'переделочник колес', 'переделка колес', 'комплект колес'] },
+
+        { id: 'ecu_1', system: 'ecu', tier: 1, tierLabel: 'Сегмент', name: 'Сегмент ЭБУ', aliases: ['сегмент эбу', 'термодатчик', 'датчик'] },
+        { id: 'ecu_2', system: 'ecu', tier: 2, tierLabel: 'Компонент', name: 'Компонент ЭБУ', aliases: ['компонент эбу', 'жгут проводов', 'жгут'] },
+        { id: 'ecu_3', system: 'ecu', tier: 3, tierLabel: 'Переделка', name: 'Переделочник ЭБУ', aliases: ['переделочник эбу', 'переделка эбу', 'комплект эбу'] },
+
+        { id: 'nos_1', system: 'nitro', tier: 1, tierLabel: 'Сегмент', name: 'Сегмент нитро', aliases: ['сегмент нитро', 'клапан'] },
+        { id: 'nos_2', system: 'nitro', tier: 2, tierLabel: 'Компонент', name: 'Компонент нитро', aliases: ['компонент нитро', 'воздухозаборник'] },
+        { id: 'nos_3', system: 'nitro', tier: 3, tierLabel: 'Переделка', name: 'Переделочник нитро', aliases: ['переделочник нитро', 'переделка нитро', 'комплект нитро'] }
+      ];
+
+      const PARTS_BY_ID = Object.fromEntries(PARTS_CATALOG.map((p) => [p.id, p]));
+      const DEFAULT_EVENT_COUNTS_BY_DAYS = {
+        5: { 1: 5, 2: 7, 3: 9, 4: 14, 5: 16 },
+        7: { 1: 5, 2: 6, 3: 7, 4: 9, 5: 10, 6: 14, 7: 16 }
+      };
+
+      const FIELD_TYPE_BADGES = {
+        requirement: { label: 'Норма детали', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
+        subevent: { label: 'Подсобытие', cls: 'bg-violet-500/15 text-violet-300 border-violet-500/30' },
+        upgrade_stage: { label: 'Этап апа', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30' }
+      };
+
+      function detectUserId() {
+        try {
+          const tgUser = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe && window.Telegram.WebApp.initDataUnsafe.user;
+          if (tgUser && tgUser.id) return String(tgUser.id);
+        } catch (_) {}
+        try {
+          const dbg = localStorage.getItem('nfs_debug_tg_id');
+          if (dbg) return String(dbg);
+        } catch (_) {}
+        return 'local_player';
+      }
+
+      const CURRENT_USER_ID = detectUserId();
+      const IS_ADMIN = String(CURRENT_USER_ID) === String(ADMIN_TELEGRAM_ID);
+
+      let activeTab = 'moderation';
+      let loading = false;
+      let errorMsg = null;
+      let templates = [];
+      let suggestions = [];
+      let selectedTemplateId = null;
+      let selectedStar = '4';
+      let selectedDay = 1;
+      let parsedPreview = null;
+
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function formatIsoShort(isoStr) {
+        if (!isoStr) return '';
+        const d = new Date(isoStr);
+        if (Number.isNaN(d.getTime())) return String(isoStr);
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+
+      function emptyPartMap(def = 0) {
+        const m = {};
+        for (const p of PARTS_CATALOG) m[p.id] = def;
+        return m;
+      }
+
+      function clonePartMap(src, def = 0) {
+        const m = emptyPartMap(def);
+        if (!src || typeof src !== 'object') return m;
+        for (const p of PARTS_CATALOG) {
+          if (src[p.id] !== undefined && src[p.id] !== null) {
+            m[p.id] = Number(src[p.id]) || 0;
+          }
+        }
+        return m;
+      }
+
+      function buildDefaultSubEvents(days) {
+        const res = {};
+        const counts = DEFAULT_EVENT_COUNTS_BY_DAYS[days] || DEFAULT_EVENT_COUNTS_BY_DAYS[7];
+        for (let d = 1; d <= days; d++) {
+          const cnt = Number(counts[d] || 6);
+          res[d] = Array.from({ length: cnt }, (_, i) => ({
+            num: i + 1,
+            title: `Событие ${i + 1}`,
+            partId: null
+          }));
+        }
+        return res;
+      }
+
+      function createDefaultStages(days) {
+        const total = days === 5 ? 4 : 6;
+        return Array.from({ length: total }, (_, i) => ({
+          id: `stage_${i + 1}`,
+          label: `Ап ${i + 1}`,
+          note: i === 0 ? 'Базовый апгрейд' : i === total - 1 ? 'Финальный PR-порог' : `Этап ${i + 1}`,
+          parts: emptyPartMap(0)
+        }));
+      }
+
+      function buildHeaders(extra = {}) {
+        return {
+          'Content-Type': 'application/json',
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+          'x-telegram-user-id': String(CURRENT_USER_ID),
+          ...extra
+        };
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const box = document.getElementById('toastContainer');
+        const txt = document.getElementById('toastText');
+        if (!box || !txt) return;
+        txt.textContent = msg;
+        box.classList.remove('opacity-0');
+        box.classList.add('opacity-100');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          box.classList.remove('opacity-100');
+          box.classList.add('opacity-0');
+        }, 2300);
+      }
+
+      function setByPath(obj, dotPath, newValue) {
+        const clone = JSON.parse(JSON.stringify(obj || {}));
+        const keys = String(dotPath).split('.').filter(Boolean);
+        if (!keys.length) return clone;
+        let cur = clone;
+        for (let i = 0; i < keys.length - 1; i++) {
+          const k = keys[i];
+          const nextIsIdx = /^\d+$/.test(keys[i + 1]);
+          if (cur[k] === null || cur[k] === undefined || typeof cur[k] !== 'object') {
+            cur[k] = nextIsIdx ? [] : {};
+          }
+          cur = cur[k];
+        }
+        cur[keys[keys.length - 1]] = newValue;
+        return clone;
+      }
+
+      function formatDiffValue(val) {
+        if (val === null || val === undefined || val === '') return '— не указано —';
+        if (PARTS_BY_ID[val]) return PARTS_BY_ID[val].name;
+        if (typeof val === 'object') return JSON.stringify(val);
+        return String(val);
+      }
+
+      async function loadData() {
+        if (!IS_ADMIN) return;
+        loading = true;
+        errorMsg = null;
+        render();
+        try {
+          const [tplRes, sugRes] = await Promise.all([
+            fetch(`${SUPABASE_URL}/rest/v1/cars_templates?select=*&order=updated_at.desc`, { headers: buildHeaders() }),
+            fetch(`${SUPABASE_URL}/rest/v1/template_suggestions?status=eq.pending&order=created_at.asc`, { headers: buildHeaders() })
+          ]);
+          if (!tplRes.ok) throw new Error(`cars_templates HTTP ${tplRes.status}`);
+          if (!sugRes.ok) throw new Error(`template_suggestions HTTP ${sugRes.status}`);
+          templates = await tplRes.json();
+          suggestions = await sugRes.json();
+          if (!selectedTemplateId && templates.length) {
+            selectedTemplateId = templates[0].id;
+          }
+        } catch (err) {
+          errorMsg = err.message || 'Ошибка загрузки из Supabase';
+        } finally {
+          loading = false;
+          render();
+        }
+      }
+
+      async function saveTemplateToCloud(tpl) {
+        const body = {
+          id: String(tpl.id),
+          name: String(tpl.name),
+          days: Number(tpl.days === 5 ? 5 : 7),
+          target_stars: Number(tpl.target_stars || 4),
+          requirements_by_stars: tpl.requirements_by_stars || { '3': {}, '4': {}, '5': {} },
+          daily_sub_events: tpl.daily_sub_events || {},
+          upgrade_stages: tpl.upgrade_stages || [],
+          admin_telegram_id: String(ADMIN_TELEGRAM_ID),
+          updated_at: new Date().toISOString()
+        };
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/cars_templates?on_conflict=id`, {
+          method: 'POST',
+          headers: buildHeaders({ Prefer: 'resolution=merge-duplicates,return=representation' }),
+          body: JSON.stringify(body)
+        });
+        if (!res.ok) {
+          const txt = await res.text().catch(() => '');
+          throw new Error(`Ошибка сохранения шаблона (${res.status}): ${txt}`);
+        }
+        const rows = await res.json().catch(() => []);
+        return Array.isArray(rows) && rows[0] ? rows[0] : body;
+      }
+
+      async function approveSuggestion(sug) {
+        const diff = sug.diff_payload || {};
+        if (!diff.path) throw new Error('Не указан diff_payload.path');
+
+        const tpl = templates.find((t) => String(t.id) === String(sug.car_id));
+        if (!tpl) throw new Error(`Шаблон "${sug.car_id}" не найден в cars_templates`);
+
+        const parts = String(diff.path).split('.').filter(Boolean);
+        const rootCol = parts[0];
+        const subPath = parts.slice(1).join('.');
+        const nextTpl = JSON.parse(JSON.stringify(tpl));
+
+        if (['requirements_by_stars', 'daily_sub_events', 'upgrade_stages'].includes(rootCol)) {
+          nextTpl[rootCol] = subPath ? setByPath(nextTpl[rootCol], subPath, diff.newValue) : diff.newValue;
+        } else if (sug.field_type === 'requirement') {
+          nextTpl.requirements_by_stars = setByPath(nextTpl.requirements_by_stars, diff.path, diff.newValue);
+        } else if (sug.field_type === 'subevent') {
+          nextTpl.daily_sub_events = setByPath(nextTpl.daily_sub_events, diff.path, diff.newValue);
+        } else if (sug.field_type === 'upgrade_stage') {
+          nextTpl.upgrade_stages = setByPath(nextTpl.upgrade_stages, diff.path, diff.newValue);
+        } else {
+          throw new Error(`Неизвестный путь: ${diff.path}`);
+        }
+
+        const saved = await saveTemplateToCloud(nextTpl);
+        templates = templates.map((t) => (String(t.id) === String(saved.id) ? saved : t));
+
+        const updRes = await fetch(`${SUPABASE_URL}/rest/v1/template_suggestions?id=eq.${encodeURIComponent(sug.id)}`, {
+          method: 'PATCH',
+          headers: buildHeaders({ Prefer: 'return=minimal' }),
+          body: JSON.stringify({
+            status: 'approved',
+            reviewed_at: new Date().toISOString(),
+            reviewed_by: String(CURRENT_USER_ID)
+          })
+        });
+        if (!updRes.ok) {
+          const txt = await updRes.text().catch(() => '');
+          throw new Error(`Ошибка обновления статуса заявки (${updRes.status}): ${txt}`);
+        }
+        suggestions = suggestions.filter((x) => String(x.id) !== String(sug.id));
+      }
+
+      async function rejectSuggestion(sugId) {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/template_suggestions?id=eq.${encodeURIComponent(sugId)}`, {
+          method: 'PATCH',
+          headers: buildHeaders({ Prefer: 'return=minimal' }),
+          body: JSON.stringify({
+            status: 'rejected',
+            reviewed_at: new Date().toISOString(),
+            reviewed_by: String(CURRENT_USER_ID)
+          })
+        });
+        if (!res.ok) {
+          const txt = await res.text().catch(() => '');
+          throw new Error(`Ошибка отклонения заявки (${res.status}): ${txt}`);
+        }
+        suggestions = suggestions.filter((x) => String(x.id) !== String(sugId));
+      }
+
+      function resolvePartIdByName(rawName) {
+        const clean = String(rawName || '')
+          .toLowerCase()
+          .replace(/ё/g, 'е')
+          .replace(/[^a-zа-я0-9\s]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!clean) return null;
+        for (const part of PARTS_CATALOG) {
+          const pName = part.name.toLowerCase().replace(/ё/g, 'е');
+          if (clean.includes(pName)) return part.id;
+          for (const al of part.aliases || []) {
+            if (clean.includes(al.replace(/ё/g, 'е'))) return part.id;
+          }
+        }
+        return null;
+      }
+
+      function parseGuideText(rawText, baseTpl) {
+        const trimmed = String(rawText || '').trim();
+        const days = Number(baseTpl && baseTpl.days === 5 ? 5 : 7);
+        const dailySubEvents = JSON.parse(JSON.stringify((baseTpl && baseTpl.daily_sub_events) || buildDefaultSubEvents(days)));
+        const requirements = emptyPartMap(0);
+        let currentDay = 1;
+
+        for (const line of trimmed.split(/?
+/).map((l) => l.trim()).filter(Boolean)) {
+          const dayMatch = line.match(/день\s*(\d)/i);
+          if (dayMatch) {
+            const dNum = Number(dayMatch[1]);
+            if (dNum >= 1 && dNum <= days) currentDay = dNum;
+          }
+          const evMatch = line.match(/(?:событие|гонка)?\s*(\d{1,2})\s*[-—:.]\s*(.+)/i);
+          if (evMatch) {
+            const evNum = Number(evMatch[1]);
+            const pId = resolvePartIdByName(evMatch[2]);
+            if (pId && Array.isArray(dailySubEvents[currentDay]) && evNum >= 1 && evNum <= dailySubEvents[currentDay].length) {
+              dailySubEvents[currentDay][evNum - 1].partId = pId;
+              continue;
+            }
+          }
+          const pId = resolvePartIdByName(line);
+          if (pId) {
+            const qtyMatch = line.match(/(\d{1,2})\s*(?:шт)?$/);
+            if (qtyMatch) {
+              const qty = Number(qtyMatch[1]);
+              if (qty > 0 && qty <= 30) requirements[pId] = qty;
+            }
+          }
+        }
+        return { days, dailySubEvents, requirements };
+      }
+
+      function renderHeader() {
+        const uidEl = document.getElementById('headerUserId');
+        const stEl = document.getElementById('headerAuthStatus');
+        const badgeEl = document.getElementById('pendingBadge');
+
+        if (uidEl) uidEl.textContent = CURRENT_USER_ID;
+        if (stEl) {
+          stEl.textContent = IS_ADMIN ? 'Админ подтверждён ✓' : 'Нет прав админа';
+          stEl.className = IS_ADMIN ? 'font-bold text-emerald-300' : 'font-bold text-rose-300';
+        }
+        if (badgeEl) badgeEl.textContent = String(suggestions.length);
+
+        document.querySelectorAll('.adm-tab-btn').forEach((btn) => {
+          const tab = btn.getAttribute('data-adm-tab');
+          const active = tab === activeTab;
+          btn.className = `adm-tab-btn touch-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition ${
+            active ? 'bg-amber-400 text-slate-950 shadow' : 'text-tg-muted hover:text-white'
+          }`;
+        });
+      }
+
+      function renderModerationTab() {
+        if (!suggestions.length) {
+          return `
+            <div class="bg-tg-card border border-dashed border-tg-border rounded-2xl p-8 text-center space-y-1">
+              <div class="text-sm font-extrabold text-slate-200">Очередь правок пуста</div>
+              <div class="text-xs text-tg-muted">Новые предложения от игроков появятся здесь автоматически.</div>
+            </div>
+          `;
+        }
+
+        const grouped = new Map();
+        for (const s of suggestions) {
+          const cId = String(s.car_id || 'unknown');
+          if (!grouped.has(cId)) grouped.set(cId, []);
+          grouped.get(cId).push(s);
+        }
+
+        return Array.from(grouped.entries()).map(([carId, list]) => {
+          const tpl = templates.find((t) => String(t.id) === carId);
+          const title = tpl ? tpl.name : carId;
+          return `
+            <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2.5">
+              <div class="flex items-center justify-between border-b border-tg-border pb-2">
+                <div class="font-extrabold text-sm text-white">${escapeHtml(title)} <span class="text-xs font-mono text-tg-muted">(${escapeHtml(carId)})</span></div>
+                <span class="text-xs font-bold px-2 py-0.5 rounded-lg bg-tg-bg border border-tg-border text-amber-200">${list.length}</span>
+              </div>
+              <div class="space-y-2">
+                ${list.map((sug) => {
+                  const diff = sug.diff_payload || {};
+                  const meta = FIELD_TYPE_BADGES[sug.field_type] || { label: sug.field_type || 'Правка', cls: 'bg-slate-700/50 text-slate-300 border-slate-600' };
+                  return `
+                    <div data-sug-card="${escapeHtml(sug.id)}" class="bg-tg-bg border border-tg-border rounded-xl p-3 space-y-2">
+                      <div class="flex flex-wrap items-start justify-between gap-2">
+                        <div class="space-y-1 min-w-0 flex-1">
+                          <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span class="font-extrabold px-2 py-0.5 rounded-md border ${meta.cls}">${escapeHtml(meta.label)}</span>
+                            <span class="font-bold text-slate-200">${escapeHtml(sug.author_name || 'Игрок')}</span>
+                            <span class="font-mono text-tg-muted">ID ${escapeHtml(sug.author_tg_id)}</span>
+                            ${sug.created_at ? `<span class="text-tg-muted">· ${escapeHtml(formatIsoShort(sug.created_at))}</span>` : ''}
+                          </div>
+                          <div class="text-xs sm:text-sm font-extrabold text-white">${escapeHtml(diff.label || diff.path || 'Изменение')}</div>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                          <button type="button" data-act="approve" data-id="${escapeHtml(sug.id)}" class="sug-btn touch-btn px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold">
+                            Утвердить в шаблон
+                          </button>
+                          <button type="button" data-act="reject" data-id="${escapeHtml(sug.id)}" class="sug-btn touch-btn px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-bold">
+                            Отклонить
+                          </button>
+                        </div>
+                      </div>
+                      <div class="flex flex-wrap items-center gap-2 bg-tg-card border border-tg-border/70 rounded-lg px-2.5 py-1.5 text-xs">
+                        <span class="text-tg-muted">Было:</span>
+                        <span class="px-2 py-0.5 rounded bg-rose-950/80 border border-rose-500/30 font-mono text-rose-300 line-through">${escapeHtml(formatDiffValue(diff.oldValue))}</span>
+                        <span class="text-tg-muted font-bold">→</span>
+                        <span class="text-tg-muted">Стало:</span>
+                        <span class="px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/30 font-mono font-extrabold text-emerald-300">${escapeHtml(formatDiffValue(diff.newValue))}</span>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </section>
+          `;
+        }).join('');
+      }
+
+      function renderTemplatesTab() {
+        const activeTpl = templates.find((t) => String(t.id) === String(selectedTemplateId)) || templates[0] || null;
+        const reqsByStars = (activeTpl && activeTpl.requirements_by_stars) || {};
+        const curStarMap = clonePartMap(reqsByStars[selectedStar] || {}, 0);
+        const days = activeTpl ? Number(activeTpl.days === 5 ? 5 : 7) : 7;
+        const clampedDay = Math.min(days, Math.max(1, Number(selectedDay || 1)));
+        const dayEvents = (activeTpl && activeTpl.daily_sub_events && activeTpl.daily_sub_events[clampedDay]) || buildDefaultSubEvents(days)[clampedDay];
+
+        return `
+          <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-extrabold text-sm text-white">Новый эталонный шаблон машины</div>
+              <form id="createTemplateForm" class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+                <input id="newTplName" type="text" required placeholder="Название машины" class="bg-tg-bg border border-tg-border rounded-xl px-2.5 py-1.5 text-xs text-white flex-1 sm:w-44" />
+                <select id="newTplDays" class="bg-tg-bg border border-tg-border rounded-xl px-2 py-1.5 text-xs text-white">
+                  <option value="5">5 дней</option>
+                  <option value="7" selected>7 дней</option>
+                </select>
+                <button type="submit" class="touch-btn px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold">
+                  + Создать
+                </button>
+              </form>
+            </div>
+
+            <div class="flex items-center gap-1.5 overflow-x-auto pt-1 border-t border-tg-border">
+              ${templates.map((t) => {
+                const isSel = activeTpl && String(t.id) === String(activeTpl.id);
+                return `
+                  <button type="button" data-tpl-id="${escapeHtml(t.id)}" class="tpl-select-btn touch-btn shrink-0 px-3 py-1.5 rounded-xl text-xs font-extrabold border ${
+                    isSel ? 'bg-amber-400 text-slate-950 border-amber-400' : 'bg-tg-bg text-slate-200 border-tg-border'
+                  }">
+                    ${escapeHtml(t.name)} (${t.days}д)
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </section>
+
+          ${activeTpl ? `
+            <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-sm font-extrabold text-white">${escapeHtml(activeTpl.name)} · Нормы (${selectedStar}★)</h2>
+                  <p class="text-[11px] text-tg-muted">ID: <span class="font-mono">${escapeHtml(activeTpl.id)}</span></p>
+                </div>
+                <div class="flex items-center gap-1 bg-tg-bg p-1 rounded-xl border border-tg-border">
+                  ${['3', '4', '5'].map((st) => `
+                    <button type="button" data-star-tab="${st}" class="adm-star-btn touch-btn px-2.5 py-1 rounded-lg text-xs font-extrabold ${
+                      selectedStar === st ? 'bg-amber-400 text-slate-950' : 'text-tg-muted hover:text-white'
+                    }">${st}★</button>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                ${PARTS_CATALOG.map((p) => `
+                  <div class="bg-tg-bg border border-tg-border rounded-xl px-2.5 py-1.5 flex items-center justify-between text-xs">
+                    <span class="truncate text-slate-200">${escapeHtml(p.name)}</span>
+                    <input type="number" min="0" max="40" data-req-part="${p.id}" value="${Number(curStarMap[p.id] || 0)}" class="adm-req-input w-14 bg-tg-card border border-tg-border rounded-lg px-2 py-1 text-center font-extrabold text-amber-300" />
+                  </div>
+                `).join('')}
+              </div>
+
+              <div class="flex justify-end">
+                <button id="saveRequirementsBtn" type="button" class="touch-btn px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold">
+                  Сохранить нормы ${selectedStar}★ в облако
+                </button>
+              </div>
+            </section>
+
+            <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-sm font-extrabold text-white">Подсобытия · День ${clampedDay}</h3>
+                <div class="flex items-center gap-1 overflow-x-auto">
+                  ${Array.from({ length: days }, (_, i) => i + 1).map((d) => `
+                    <button type="button" data-adm-day="${d}" class="adm-day-btn touch-btn px-2.5 py-1 rounded-lg text-xs font-extrabold border ${
+                      d === clampedDay ? 'bg-tg-sky text-slate-950 border-tg-sky' : 'bg-tg-bg text-slate-200 border-tg-border'
+                    }">Д${d}</button>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="space-y-1.5">
+                ${dayEvents.map((ev, idx) => `
+                  <div class="bg-tg-bg border border-tg-border rounded-xl px-3 py-1.5 flex items-center justify-between gap-2 text-xs">
+                    <span class="font-bold text-slate-200">Событие ${idx + 1}</span>
+                    <select data-ev-idx="${idx}" class="adm-ev-select bg-tg-card border border-tg-border rounded-lg px-2 py-1 text-xs text-white max-w-[210px]">
+                      <option value="">— Без детали —</option>
+                      ${PARTS_CATALOG.map((p) => `<option value="${p.id}" ${ev.partId === p.id ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
+                    </select>
+                  </div>
+                `).join('')}
+              </div>
+
+              <div class="flex justify-end">
+                <button id="saveSubEventsBtn" type="button" class="touch-btn px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold">
+                  Сохранить День ${clampedDay} в облако
+                </button>
+              </div>
+            </section>
+          ` : ''}
+        `;
+      }
+
+      function renderParserTab() {
+        const activeTpl = templates.find((t) => String(t.id) === String(selectedTemplateId)) || templates[0] || null;
+        return `
+          <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-extrabold text-white">Парсер текста гайда в эталон (${activeTpl ? escapeHtml(activeTpl.name) : 'нет шаблона'})</h2>
+                <p class="text-[11px] text-tg-muted">Распознаёт «День N», «Событие X - Деталь» и нормы «Деталь - N»</p>
+              </div>
+              <button id="runAdminParseBtn" type="button" class="touch-btn px-3.5 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold">
+                Разобрать
+              </button>
+            </div>
+            <textarea id="adminGuideRawInput" rows="6" placeholder="День 1&#10;Событие 2 - Сегмент двигателя&#10;Сегмент двигателя - 5" class="w-full bg-tg-bg border border-tg-border rounded-xl p-2.5 text-xs text-white"></textarea>
+            ${parsedPreview ? `
+              <div class="bg-tg-bg border border-amber-400/40 rounded-xl p-3 space-y-2">
+                <div class="text-xs font-bold text-amber-200">Предпросмотр готов к применению в шаблон «${escapeHtml(activeTpl ? activeTpl.name : '')}»</div>
+                <div class="flex justify-end gap-2">
+                  <button id="cancelParsedAdminBtn" type="button" class="touch-btn px-3 py-1.5 rounded-xl bg-tg-card border border-tg-border text-xs font-bold text-tg-muted">Отмена</button>
+                  <button id="applyParsedAdminBtn" type="button" class="touch-btn px-3.5 py-1.5 rounded-xl bg-emerald-500 text-slate-950 text-xs font-extrabold">Опубликовать в шаблон</button>
+                </div>
+              </div>
+            ` : ''}
+          </section>
+        `;
+      }
+
+      function render() {
+        renderHeader();
+        const main = document.getElementById('adminMain');
+        if (!main) return;
+
+        if (!IS_ADMIN) {
+          main.innerHTML = `
+            <section class="bg-tg-card border border-rose-500/35 rounded-2xl p-5 text-center space-y-1.5">
+              <div class="text-base font-extrabold text-rose-300">Доступ запрещён</div>
+              <div class="text-xs text-tg-muted">
+                Текущий ID: <span class="font-mono text-white">${escapeHtml(CURRENT_USER_ID)}</span>. Требуется ID администратора <span class="font-mono text-amber-300">${escapeHtml(ADMIN_TELEGRAM_ID)}</span>.
+              </div>
+            </section>
+          `;
+          return;
+        }
+
+        if (errorMsg) {
+          main.innerHTML = `<section class="bg-rose-500/10 border border-rose-500/35 rounded-2xl p-3 text-xs text-rose-300">${escapeHtml(errorMsg)}</section>`;
+          return;
+        }
+
+        if (loading && !templates.length && !suggestions.length) {
+          main.innerHTML = `<section class="bg-tg-card border border-tg-border rounded-2xl p-6 text-center text-xs text-tg-muted">Загрузка данных из Supabase...</section>`;
+          return;
+        }
+
+        if (activeTab === 'templates') {
+          main.innerHTML = renderTemplatesTab();
+          bindTemplatesTab();
+        } else if (activeTab === 'parser') {
+          main.innerHTML = renderParserTab();
+          bindParserTab();
+        } else {
+          main.innerHTML = renderModerationTab();
+          bindModerationTab();
+        }
+      }
+
+      function bindModerationTab() {
+        document.querySelectorAll('.sug-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const act = btn.getAttribute('data-act');
+            const id = btn.getAttribute('data-id');
+            const sug = suggestions.find((s) => String(s.id) === String(id));
+            if (!sug) return;
+            const card = btn.closest('[data-sug-card]');
+            const allBtns = card ? card.querySelectorAll('.sug-btn') : [btn];
+            allBtns.forEach((b) => (b.disabled = true));
+            try {
+              if (act === 'approve') {
+                await approveSuggestion(sug);
+                showToast('Правка утверждена в эталон');
+              } else {
+                await rejectSuggestion(sug.id);
+                showToast('Заявка отклонена');
+              }
+              render();
+            } catch (err) {
+              showToast(err.message || 'Ошибка');
+              allBtns.forEach((b) => (b.disabled = false));
+            }
+          });
+        });
+      }
+
+      function bindTemplatesTab() {
+        const createForm = document.getElementById('createTemplateForm');
+        if (createForm) {
+          createForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const nameInp = document.getElementById('newTplName');
+            const daysSel = document.getElementById('newTplDays');
+            const name = (nameInp ? nameInp.value : '').trim();
+            if (!name) return;
+            const days = Number(daysSel ? daysSel.value : 7) === 5 ? 5 : 7;
+            const slug = name.toLowerCase().replace(/[^a-z0-9а-яё]+/gi, '_').replace(/^_+|_+$/g, '') || 'car';
+            const newTpl = {
+              id: `${slug}_${Date.now().toString(36)}`,
+              name,
+              days,
+              target_stars: 4,
+              requirements_by_stars: { '3': emptyPartMap(0), '4': emptyPartMap(0), '5': emptyPartMap(0) },
+              daily_sub_events: buildDefaultSubEvents(days),
+              upgrade_stages: createDefaultStages(days),
+              admin_telegram_id: ADMIN_TELEGRAM_ID
+            };
+            try {
+              const saved = await saveTemplateToCloud(newTpl);
+              templates.unshift(saved);
+              selectedTemplateId = saved.id;
+              if (nameInp) nameInp.value = '';
+              showToast(`Создан шаблон: ${saved.name}`);
+              render();
+            } catch (err) {
+              showToast(err.message || 'Ошибка создания');
+            }
+          });
+        }
+
+        document.querySelectorAll('.tpl-select-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            selectedTemplateId = btn.getAttribute('data-tpl-id');
+            selectedDay = 1;
+            render();
+          });
+        });
+
+        document.querySelectorAll('.adm-star-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            selectedStar = btn.getAttribute('data-star-tab') || '4';
+            render();
+          });
+        });
+
+        document.querySelectorAll('.adm-day-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            selectedDay = Number(btn.getAttribute('data-adm-day')) || 1;
+            render();
+          });
+        });
+
+        const saveReqBtn = document.getElementById('saveRequirementsBtn');
+        if (saveReqBtn) {
+          saveReqBtn.addEventListener('click', async () => {
+            const tpl = templates.find((t) => String(t.id) === String(selectedTemplateId));
+            if (!tpl) return;
+            const nextMap = emptyPartMap(0);
+            document.querySelectorAll('.adm-req-input').forEach((inp) => {
+              const pId = inp.getAttribute('data-req-part');
+              if (pId) nextMap[pId] = Math.max(0, Number(inp.value) || 0);
+            });
+            const nextTpl = JSON.parse(JSON.stringify(tpl));
+            nextTpl.requirements_by_stars = nextTpl.requirements_by_stars || {};
+            nextTpl.requirements_by_stars[selectedStar] = nextMap;
+            try {
+              const saved = await saveTemplateToCloud(nextTpl);
+              templates = templates.map((t) => (String(t.id) === String(saved.id) ? saved : t));
+              showToast(`Нормы ${selectedStar}★ сохранены`);
+            } catch (err) {
+              showToast(err.message || 'Ошибка сохранения');
+            }
+          });
+        }
+
+        const saveEvBtn = document.getElementById('saveSubEventsBtn');
+        if (saveEvBtn) {
+          saveEvBtn.addEventListener('click', async () => {
+            const tpl = templates.find((t) => String(t.id) === String(selectedTemplateId));
+            if (!tpl) return;
+            const days = Number(tpl.days === 5 ? 5 : 7);
+            const clampedDay = Math.min(days, Math.max(1, Number(selectedDay || 1)));
+            const nextTpl = JSON.parse(JSON.stringify(tpl));
+            nextTpl.daily_sub_events = nextTpl.daily_sub_events || buildDefaultSubEvents(days);
+            const list = nextTpl.daily_sub_events[clampedDay] || buildDefaultSubEvents(days)[clampedDay];
+            document.querySelectorAll('.adm-ev-select').forEach((sel) => {
+              const idx = Number(sel.getAttribute('data-ev-idx'));
+              if (list[idx]) list[idx].partId = sel.value || null;
+            });
+            nextTpl.daily_sub_events[clampedDay] = list;
+            try {
+              const saved = await saveTemplateToCloud(nextTpl);
+              templates = templates.map((t) => (String(t.id) === String(saved.id) ? saved : t));
+              showToast(`День ${clampedDay} сохранён`);
+            } catch (err) {
+              showToast(err.message || 'Ошибка сохранения');
+            }
+          });
+        }
+      }
+
+      function bindParserTab() {
+        const runBtn = document.getElementById('runAdminParseBtn');
+        if (runBtn) {
+          runBtn.addEventListener('click', () => {
+            const ta = document.getElementById('adminGuideRawInput');
+            const raw = ta ? ta.value : '';
+            if (!raw.trim()) {
+              showToast('Вставьте текст гайда');
+              return;
+            }
+            const tpl = templates.find((t) => String(t.id) === String(selectedTemplateId)) || templates[0];
+            parsedPreview = parseGuideText(raw, tpl);
+            render();
+          });
+        }
+
+        const cancelBtn = document.getElementById('cancelParsedAdminBtn');
+        if (cancelBtn) {
+          cancelBtn.addEventListener('click', () => {
+            parsedPreview = null;
+            render();
+          });
+        }
+
+        const applyBtn = document.getElementById('applyParsedAdminBtn');
+        if (applyBtn) {
+          applyBtn.addEventListener('click', async () => {
+            const tpl = templates.find((t) => String(t.id) === String(selectedTemplateId)) || templates[0];
+            if (!tpl || !parsedPreview) return;
+            const nextTpl = JSON.parse(JSON.stringify(tpl));
+            nextTpl.days = parsedPreview.days;
+            nextTpl.daily_sub_events = parsedPreview.dailySubEvents;
+            if (Object.values(parsedPreview.requirements).some((v) => v > 0)) {
+              nextTpl.requirements_by_stars = nextTpl.requirements_by_stars || {};
+              nextTpl.requirements_by_stars[selectedStar] = parsedPreview.requirements;
+            }
+            try {
+              const saved = await saveTemplateToCloud(nextTpl);
+              templates = templates.map((t) => (String(t.id) === String(saved.id) ? saved : t));
+              parsedPreview = null;
+              showToast('Гайд опубликован в шаблон');
+              render();
+            } catch (err) {
+              showToast(err.message || 'Ошибка публикации');
+            }
+          });
+        }
+      }
+
+      window.addEventListener('DOMContentLoaded', () => {
+        try {
+          if (window.Telegram && window.Telegram.WebApp) {
+            window.Telegram.WebApp.ready();
+            window.Telegram.WebApp.expand();
+          }
+        } catch (_) {}
+
+        document.querySelectorAll('.adm-tab-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            activeTab = btn.getAttribute('data-adm-tab') || 'moderation';
+            render();
+          });
+        });
+
+        const refreshBtn = document.getElementById('refreshAllBtn');
+        if (refreshBtn) {
+          refreshBtn.addEventListener('click', () => loadData());
+        }
+
+        render();
+        loadData();
+      });
+    })();
+  </script>
+</body>
+</html>

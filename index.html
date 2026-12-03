@@ -91,13 +91,6 @@
       </div>
 
       <div class="flex items-center gap-1.5 shrink-0">
-        <button
-          id="roleModeBtn"
-          type="button"
-          class="touch-btn text-[11px] font-bold px-2.5 py-1 rounded-lg bg-tg-card hover:bg-tg-cardHover text-slate-200 border border-tg-border"
-        >
-          🎮 Игрок
-        </button>
         <span
           id="saveBadge"
           class="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/25"
@@ -133,18 +126,6 @@
           class="nav-tab-btn touch-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold text-center transition"
         >
           Гайд / Поделиться
-        </button>
-        <button
-          id="navAdminTabBtn"
-          type="button"
-          data-tab="admin"
-          class="nav-tab-btn hidden touch-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold text-center transition items-center justify-center gap-1"
-        >
-          <span>Админка</span>
-          <span
-            id="adminPendingCountBadge"
-            class="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-amber-500/25 text-amber-200 border border-amber-400/40"
-          >0</span>
         </button>
       </div>
     </nav>
@@ -1212,20 +1193,13 @@
       }
 
       function queuePlayerSuggestion(payload) {
-        // Если правку делает сам админ в режиме админа, его изменения идут напрямую в эталон через syncDebounced
-        if (isCurrentUserAdmin() && state.roleMode === 'admin') return;
         CloudStorage.submitTemplateSuggestion(payload)
           .then((created) => {
             if (created) {
-              showToast('Правка сохранена у вас и отправлена на модерацию');
-              if (isCurrentUserAdmin()) {
-                refreshAdminQueue(false);
-              }
+              showToast('Правка сохранена у вас и отправлена в админку');
             }
           })
-          .catch(() => {
-            // Офлайн или таблица ещё не создана — локальный прогресс уже сохранён
-          });
+          .catch(() => {});
       }
 
       function scheduleSave() {
@@ -1387,39 +1361,7 @@
       // 5. ОТРИСОВКА ШАПКИ, ПЕРЕКЛЮЧАТЕЛЯ КАМПАНИЙ И ВКЛАДОК
       // =========================================================================
       function renderHeaderAndNav() {
-        const isAdmin = isCurrentUserAdmin();
 
-        const roleBtn = document.getElementById('roleModeBtn');
-        if (roleBtn) {
-          if (!isAdmin) {
-            roleBtn.classList.add('hidden');
-          } else {
-            roleBtn.classList.remove('hidden');
-            if (state.roleMode === 'admin') {
-              roleBtn.textContent = '🛠 Админ';
-              roleBtn.className = 'touch-btn text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-200 border border-amber-400/40';
-            } else {
-              roleBtn.textContent = '🎮 Игрок';
-              roleBtn.className = 'touch-btn text-[11px] font-bold px-2.5 py-1 rounded-lg bg-tg-card hover:bg-tg-cardHover text-slate-200 border border-tg-border';
-            }
-          }
-        }
-
-        const navGrid = document.getElementById('mainNavGrid');
-        const adminTabBtn = document.getElementById('navAdminTabBtn');
-        if (navGrid && adminTabBtn) {
-          if (isAdmin) {
-            navGrid.classList.remove('grid-cols-3');
-            navGrid.classList.add('grid-cols-4');
-            adminTabBtn.classList.remove('hidden');
-            adminTabBtn.classList.add('flex');
-          } else {
-            navGrid.classList.remove('grid-cols-4');
-            navGrid.classList.add('grid-cols-3');
-            adminTabBtn.classList.add('hidden');
-            adminTabBtn.classList.remove('flex');
-          }
-        }
 
         const carSelect = document.getElementById('carSelect');
         if (carSelect) {
@@ -1467,14 +1409,9 @@
         document.querySelectorAll('.nav-tab-btn').forEach((btn) => {
           const tab = btn.getAttribute('data-tab');
           const active = tab === state.activeTab;
-          const isAdmBtn = tab === 'admin';
-          if (isAdmBtn && !isAdmin) return;
-          const baseLayout = isAdmBtn ? 'flex items-center justify-center gap-1' : '';
-          btn.className = `nav-tab-btn touch-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold text-center transition ${baseLayout} ${
+          btn.className = `nav-tab-btn touch-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold text-center transition ${
             active
-              ? isAdmBtn
-                ? 'bg-amber-400 text-slate-950 shadow'
-                : 'bg-tg-accent text-slate-950 shadow'
+              ? 'bg-tg-accent text-slate-950 shadow'
               : 'text-tg-muted hover:text-white'
           }`;
         });
@@ -2219,210 +2156,6 @@
       }
 
       // =========================================================================
-      // 9B. ВКЛАДКА 4: АДМИНКА (ОЧЕРЕДЬ МОДЕРАЦИИ ПРАВОК ИГРОКОВ)
-      // =========================================================================
-      const FIELD_TYPE_BADGES = {
-        requirement: { label: 'Норма детали', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
-        subevent: { label: 'Подсобытие', cls: 'bg-violet-500/15 text-violet-300 border-violet-500/30' },
-        upgrade_stage: { label: 'Этап апа', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30' }
-      };
-
-      function formatDiffValueForAdmin(val) {
-        if (val === null || val === undefined || val === '') return '— не указано —';
-        if (PARTS_BY_ID[val]) return PARTS_BY_ID[val].name;
-        if (typeof val === 'object') return JSON.stringify(val);
-        return String(val);
-      }
-
-      function renderAdminView() {
-        if (!isCurrentUserAdmin()) {
-          return `
-            <section class="bg-tg-card border border-rose-500/30 rounded-2xl p-4 text-center">
-              <div class="text-sm font-extrabold text-rose-300">Доступ ограничен</div>
-              <div class="text-xs text-tg-muted mt-1">Этот раздел доступен только администратору шаблонов.</div>
-            </section>
-          `;
-        }
-
-        const items = adminQueueState.items || [];
-        const groupedByCar = new Map();
-        for (const item of items) {
-          const cId = String(item.car_id || 'unknown');
-          if (!groupedByCar.has(cId)) groupedByCar.set(cId, []);
-          groupedByCar.get(cId).push(item);
-        }
-
-        const groupsHtml = [];
-        for (const [carId, carItems] of groupedByCar.entries()) {
-          const carObj = state.cars.find((c) => c.id === carId);
-          const carTitle = carObj ? carObj.name : carId;
-
-          const cardsHtml = carItems.map((sug) => {
-            const diff = sug.diff_payload || {};
-            const meta = FIELD_TYPE_BADGES[sug.field_type] || {
-              label: sug.field_type || 'Правка',
-              cls: 'bg-slate-700/50 text-slate-300 border-slate-600'
-            };
-            const oldStr = formatDiffValueForAdmin(diff.oldValue);
-            const newStr = formatDiffValueForAdmin(diff.newValue);
-
-            return `
-              <div
-                data-suggestion-card="${escapeHtml(sug.id)}"
-                class="bg-tg-bg/95 border border-tg-border rounded-xl p-3 space-y-2.5"
-              >
-                <div class="flex flex-wrap items-start justify-between gap-2">
-                  <div class="space-y-1 min-w-0 flex-1">
-                    <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-                      <span class="font-extrabold px-2 py-0.5 rounded-md border ${meta.cls}">
-                        ${escapeHtml(meta.label)}
-                      </span>
-                      <span class="font-bold text-slate-200">
-                        ${escapeHtml(sug.author_name || 'Игрок')}
-                      </span>
-                      <span class="text-tg-muted font-mono">ID ${escapeHtml(sug.author_tg_id)}</span>
-                      ${sug.created_at ? `<span class="text-tg-muted">· ${escapeHtml(formatIsoShort(sug.created_at))}</span>` : ''}
-                    </div>
-                    <div class="text-xs sm:text-sm font-extrabold text-white">
-                      ${escapeHtml(diff.label || diff.path || 'Изменение параметра')}
-                    </div>
-                  </div>
-
-                  <div class="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      data-admin-action="approve"
-                      data-sug-id="${escapeHtml(sug.id)}"
-                      class="admin-sug-action-btn touch-btn px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold shadow disabled:opacity-50"
-                    >
-                      Утвердить в шаблон
-                    </button>
-                    <button
-                      type="button"
-                      data-admin-action="reject"
-                      data-sug-id="${escapeHtml(sug.id)}"
-                      class="admin-sug-action-btn touch-btn px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-bold disabled:opacity-50"
-                    >
-                      Отклонить
-                    </button>
-                  </div>
-                </div>
-
-                <!-- Было -> Стало -->
-                <div class="flex flex-wrap items-center gap-2 bg-tg-card/90 border border-tg-border/80 rounded-xl px-2.5 py-2 text-xs">
-                  <span class="text-tg-muted font-semibold">Было:</span>
-                  <span class="px-2 py-0.5 rounded-md bg-rose-950/80 border border-rose-500/30 font-mono text-rose-300 line-through">
-                    ${escapeHtml(oldStr)}
-                  </span>
-                  <span class="font-extrabold text-tg-muted">→</span>
-                  <span class="text-tg-muted font-semibold">Стало:</span>
-                  <span class="px-2 py-0.5 rounded-md bg-emerald-950/80 border border-emerald-500/30 font-mono font-extrabold text-emerald-300">
-                    ${escapeHtml(newStr)}
-                  </span>
-                </div>
-              </div>
-            `;
-          }).join('');
-
-          groupsHtml.push(`
-            <div class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2.5">
-              <div class="flex items-center justify-between border-b border-tg-border/80 pb-2">
-                <div class="flex items-center gap-2 min-w-0">
-                  <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0"></span>
-                  <h2 class="text-sm font-extrabold text-white truncate">${escapeHtml(carTitle)}</h2>
-                  <span class="text-[11px] font-mono text-tg-muted shrink-0">(${escapeHtml(carId)})</span>
-                </div>
-                <span class="px-2 py-0.5 rounded-lg bg-tg-bg border border-tg-border text-[11px] font-bold text-amber-200 shrink-0">
-                  Заявок: ${carItems.length}
-                </span>
-              </div>
-              <div class="space-y-2">
-                ${cardsHtml}
-              </div>
-            </div>
-          `);
-        }
-
-        return `
-          <section class="bg-tg-card border border-amber-400/35 rounded-2xl p-3 flex items-center justify-between gap-2">
-            <div>
-              <h1 class="text-base font-extrabold text-white">Админка · Очередь правок</h1>
-              <p class="text-[11px] text-tg-muted">
-                Ожидают проверки: <b class="text-amber-300">${items.length}</b> · Telegram ID: <span class="font-mono">${escapeHtml(TELEGRAM_USER_ID)}</span>
-              </p>
-            </div>
-            <button
-              id="refreshAdminQueueBtn"
-              type="button"
-              class="touch-btn px-3 py-2 rounded-xl bg-tg-bg hover:bg-slate-800 border border-tg-border text-xs font-bold text-sky-300 shrink-0"
-            >
-              ${adminQueueState.loading ? 'Обновление...' : 'Обновить'}
-            </button>
-          </section>
-
-          ${adminQueueState.error ? `
-            <section class="bg-rose-500/10 border border-rose-500/35 rounded-2xl p-3 text-xs text-rose-300">
-              ${escapeHtml(adminQueueState.error)}
-            </section>
-          ` : ''}
-
-          ${adminQueueState.loading && items.length === 0 ? `
-            <section class="bg-tg-card border border-tg-border rounded-2xl p-6 text-center text-xs text-tg-muted">
-              Загружаем предложенные изменения из Supabase...
-            </section>
-          ` : items.length === 0 ? `
-            <section class="bg-tg-card border border-dashed border-tg-border rounded-2xl p-8 text-center space-y-1">
-              <div class="text-sm font-extrabold text-slate-200">Очередь модерации пуста</div>
-              <div class="text-xs text-tg-muted">
-                Когда игроки изменят норму детали, подсобытие или этап апа у себя, заявки появятся здесь.
-              </div>
-            </section>
-          ` : `
-            <section class="space-y-3">
-              ${groupsHtml.join('')}
-            </section>
-          `}
-        `;
-      }
-
-      function bindAdminEvents() {
-        const refreshBtn = document.getElementById('refreshAdminQueueBtn');
-        if (refreshBtn) {
-          refreshBtn.addEventListener('click', () => {
-            refreshAdminQueue(true);
-          });
-        }
-
-        document.querySelectorAll('.admin-sug-action-btn').forEach((btn) => {
-          btn.addEventListener('click', async () => {
-            const action = btn.getAttribute('data-admin-action');
-            const sugId = btn.getAttribute('data-sug-id');
-            const sug = (adminQueueState.items || []).find((x) => String(x.id) === String(sugId));
-            if (!sug) return;
-
-            const card = btn.closest('[data-suggestion-card]');
-            const btns = card ? card.querySelectorAll('.admin-sug-action-btn') : [btn];
-            btns.forEach((b) => (b.disabled = true));
-
-            try {
-              if (action === 'approve') {
-                await CloudStorage.approveSuggestion(sug);
-                showToast('Правка утверждена в эталонный шаблон');
-                await CloudStorage.initAndSync(state, () => renderView());
-              } else if (action === 'reject') {
-                await CloudStorage.rejectSuggestion(sug.id);
-                showToast('Заявка отклонена');
-              }
-              await refreshAdminQueue(true);
-            } catch (err) {
-              showToast(`Ошибка: ${err.message || 'сбой модерации'}`);
-              btns.forEach((b) => (b.disabled = false));
-            }
-          });
-        });
-      }
-
-      // =========================================================================
       // 10. ПРИМЕНЕНИЕ КАСКАДНОЙ ОТМЕТКИ СОБЫТИЙ ДНЯ
       // =========================================================================
       function applyCompletedEventsUpTo(car, prog, day, targetCount) {
@@ -2476,9 +2209,7 @@
         } else if (state.activeTab === 'audit') {
           mainEl.innerHTML = renderAuditView(car, prog);
           bindAuditEvents(car, prog);
-        } else if (state.activeTab === 'admin' && isCurrentUserAdmin()) {
-          mainEl.innerHTML = renderAdminView();
-          bindAdminEvents();
+
         } else {
           mainEl.innerHTML = renderGuideView(car, prog);
           bindGuideEvents(car, prog);
@@ -2970,28 +2701,13 @@
           });
         }
 
-        const roleBtn = document.getElementById('roleModeBtn');
-        if (roleBtn) {
-          roleBtn.addEventListener('click', () => {
-            if (!isCurrentUserAdmin()) return;
-            state.roleMode = state.roleMode === 'admin' ? 'player' : 'admin';
-            scheduleSave();
-            renderView();
-            showToast(state.roleMode === 'admin' ? 'Режим администратора шаблонов' : 'Режим игрока');
-          });
-        }
-
         document.querySelectorAll('.nav-tab-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
             const tab = btn.getAttribute('data-tab');
             if (!tab) return;
-            if (tab === 'admin' && !isCurrentUserAdmin()) return;
             state.activeTab = tab;
             scheduleSave();
             renderView();
-            if (tab === 'admin') {
-              refreshAdminQueue(true);
-            }
           });
         });
 
@@ -3090,10 +2806,6 @@
 
         setupGlobalListeners();
         renderView();
-
-        if (isCurrentUserAdmin()) {
-          refreshAdminQueue(false);
-        }
 
         if (typeof CloudStorage !== 'undefined') {
           CloudStorage.initAndSync(state, () => {
