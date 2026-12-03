@@ -452,8 +452,7 @@
         const requirements = emptyPartMap(0);
         let currentDay = 1;
 
-        for (const line of trimmed.split(/?
-/).map((l) => l.trim()).filter(Boolean)) {
+        for (const line of trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)) {
           const dayMatch = line.match(/день\s*(\d)/i);
           if (dayMatch) {
             const dNum = Number(dayMatch[1]);
