@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <title>NFS No Limits — Помощник событий</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -69,8 +70,14 @@
           NFS
         </div>
         <div class="min-w-0 flex-1">
-          <div class="text-[11px] uppercase tracking-wider text-tg-muted font-semibold leading-tight">
-            Особое событие
+          <div class="flex items-center gap-1.5 flex-wrap leading-tight">
+            <span class="text-[11px] uppercase tracking-wider text-tg-muted font-semibold">
+              Особое событие
+            </span>
+            <span
+              id="telegramIdBadge"
+              class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-tg-card border border-tg-border text-sky-300"
+            ></span>
           </div>
           <div class="flex items-center gap-1.5 mt-0.5">
             <select
@@ -186,13 +193,15 @@
         <div class="grid grid-cols-2 gap-2.5">
           <div>
             <label class="block text-xs font-semibold text-tg-muted mb-1">Дней в событии</label>
-            <select
+            <input
               id="newCarDays"
+              type="number"
+              min="1"
+              max="30"
+              value="7"
+              required
               class="w-full bg-tg-bg border border-tg-border rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-tg-accent"
-            >
-              <option value="5">5 дней</option>
-              <option value="7" selected>7 дней</option>
-            </select>
+            />
           </div>
           <div>
             <label class="block text-xs font-semibold text-tg-muted mb-1">Цель по звёздам</label>
@@ -301,6 +310,12 @@
         7: { 1: 5, 2: 6, 3: 7, 4: 9, 5: 10, 6: 14, 7: 16 }
       };
 
+      function normalizeDaysCount(rawDays, fallback = 7) {
+        const n = Number(rawDays);
+        if (!Number.isFinite(n) || n < 1) return fallback;
+        return Math.min(30, Math.max(1, Math.round(n)));
+      }
+
       function emptyPartMap(defaultValue = 0) {
         const res = {};
         for (const p of PARTS_CATALOG) {
@@ -326,14 +341,6 @@
         return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
       }
 
-      function formatIsoShort(isoStr) {
-        if (!isoStr) return '';
-        const d = new Date(isoStr);
-        if (Number.isNaN(d.getTime())) return String(isoStr);
-        const pad = (n) => String(n).padStart(2, '0');
-        return `${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-      }
-
       function escapeHtml(str) {
         return String(str ?? '')
           .replace(/&/g, '&amp;')
@@ -344,10 +351,11 @@
       }
 
       function buildDefaultSubEventsForCar(days, explicitCounts = {}) {
+        const safeDays = normalizeDaysCount(days, 7);
         const res = {};
-        const fallbackMap = DEFAULT_EVENT_COUNTS_BY_DAYS[days] || DEFAULT_EVENT_COUNTS_BY_DAYS[7];
-        for (let d = 1; d <= days; d++) {
-          const count = Number(explicitCounts[d] || fallbackMap[d] || 6);
+        const fallbackMap = DEFAULT_EVENT_COUNTS_BY_DAYS[safeDays] || DEFAULT_EVENT_COUNTS_BY_DAYS[7];
+        for (let d = 1; d <= safeDays; d++) {
+          const count = Math.max(1, Math.min(40, Number(explicitCounts[d] || fallbackMap[d] || 8)));
           const list = [];
           for (let i = 1; i <= count; i++) {
             list.push({
@@ -361,18 +369,61 @@
         return res;
       }
 
+      function getDefaultStarLabelForStage(index, total) {
+        if (total <= 1) return '*';
+        const starsCount = Math.min(5, Math.max(1, Math.ceil(((index + 1) / total) * 5)));
+        return '*'.repeat(starsCount);
+      }
+
       function createDefaultUpgradeStages(days) {
-        const total = days === 5 ? 4 : 6;
+        const safeDays = normalizeDaysCount(days, 7);
+        const total = safeDays <= 5 ? 4 : 6;
         const stages = [];
         for (let i = 1; i <= total; i++) {
+          const starLabel = getDefaultStarLabelForStage(i - 1, total);
           stages.push({
             id: `stage_${i}`,
             label: `Ап ${i}`,
+            starLabel,
             note: i === 1 ? 'Базовый апгрейд (День 1–2)' : i === total ? 'Финальный PR-порог' : `Промежуточный этап ${i}`,
             parts: emptyPartMap(0)
           });
         }
         return stages;
+      }
+
+      function normalizeUpgradeStagesList(rawStages, days = 7) {
+        const fallback = createDefaultUpgradeStages(days);
+        if (!Array.isArray(rawStages) || !rawStages.length) return fallback;
+        const total = rawStages.length;
+        return rawStages.map((st, idx) => ({
+          id: String((st && st.id) || `stage_${idx + 1}`),
+          label: String((st && st.label) || `Ап ${idx + 1}`),
+          starLabel: String((st && st.starLabel) || getDefaultStarLabelForStage(idx, total)),
+          note: String((st && st.note) || `Этап ${idx + 1}`),
+          parts: clonePartMap(st && st.parts, 0)
+        }));
+      }
+
+      function computeFixedDropsFromSubEvents(days, subEventsMap, existingFixedDrops = {}) {
+        const safeDays = normalizeDaysCount(days, 7);
+        const fixedDrops = {};
+        for (let d = 1; d <= safeDays; d++) {
+          const dayEvents = (subEventsMap && subEventsMap[d]) || [];
+          const hasBindings = Array.isArray(dayEvents) && dayEvents.some((ev) => Boolean(ev && ev.partId));
+          if (hasBindings) {
+            const dm = emptyPartMap(0);
+            dayEvents.forEach((ev) => {
+              if (ev && ev.partId && PARTS_BY_ID[ev.partId]) {
+                dm[ev.partId] = (dm[ev.partId] || 0) + 1;
+              }
+            });
+            fixedDrops[d] = dm;
+          } else {
+            fixedDrops[d] = clonePartMap(existingFixedDrops && existingFixedDrops[d], 0);
+          }
+        }
+        return fixedDrops;
       }
 
       function buildPresetRequirements(preset) {
@@ -421,7 +472,7 @@
           eng_1: 6, eng_2: 4, eng_3: 1,
           trb_1: 6, trb_2: 4, trb_3: 1,
           trn_1: 5, trn_2: 3, trn_3: 1,
-          whl_1: 5, whl_2: 3, whl_3: 1,
+          whl_1: 5, trn_2: 3, whl_3: 1,
           ecu_1: 4, ecu_2: 3,
           nos_1: 4, nos_2: 3
         });
@@ -441,11 +492,20 @@
       // =========================================================================
       function createInitialCars() {
         const nissanSubEvents = buildDefaultSubEventsForCar(5, { 1: 5, 2: 7, 3: 9, 4: 14, 5: 16 });
+        nissanSubEvents[1][0].partId = 'eng_1';
+        nissanSubEvents[1][2].partId = 'trb_1';
+        nissanSubEvents[2][1].partId = 'trn_1';
+        nissanSubEvents[2][4].partId = 'whl_1';
+
         const nissanReqs = buildPresetRequirements('street_5d');
-        const nissanStages = createDefaultUpgradeStages(5);
+        const nissanStages = normalizeUpgradeStagesList(createDefaultUpgradeStages(5), 5);
+        nissanStages[0].starLabel = '*';
         nissanStages[0].parts = clonePartMap({ eng_1: 2, trb_1: 2, trn_1: 1, whl_1: 1 }, 0);
+        nissanStages[1].starLabel = '**';
         nissanStages[1].parts = clonePartMap({ eng_1: 2, eng_2: 2, trb_1: 2, trb_2: 2, ecu_1: 2, nos_1: 2 }, 0);
+        nissanStages[2].starLabel = '***';
         nissanStages[2].parts = clonePartMap({ trn_1: 2, trn_2: 2, trn_3: 1, whl_1: 2, whl_2: 2, whl_3: 1 }, 0);
+        nissanStages[3].starLabel = '****';
         nissanStages[3].parts = clonePartMap({ eng_1: 1, eng_2: 2, trb_1: 1, trb_2: 2, nos_1: 2, nos_2: 3, nos_3: 1, ecu_1: 2, ecu_2: 2 }, 0);
 
         const bmwReqs = buildPresetRequirements('sport_7d');
@@ -455,6 +515,12 @@
         bmwSubEvents[2][1].partId = 'trn_1';
         bmwSubEvents[2][4].partId = 'whl_1';
 
+        const bmwStages = normalizeUpgradeStagesList(createDefaultUpgradeStages(7), 7);
+        bmwStages[0].starLabel = '**';
+        bmwStages[0].parts = clonePartMap({ eng_1: 2, trn_1: 2 }, 0);
+        bmwStages[1].starLabel = '***';
+        bmwStages[1].parts = clonePartMap({ eng_1: 1, eng_2: 3, trn_2: 3, trn_3: 1 }, 0);
+
         return [
           {
             id: 'nissan_180sx',
@@ -463,13 +529,13 @@
             targetStars: 4,
             requirementsByStars: nissanReqs,
             dailySubEvents: nissanSubEvents,
-            dailyFixedDrops: {
+            dailyFixedDrops: computeFixedDropsFromSubEvents(5, nissanSubEvents, {
               1: clonePartMap({ eng_1: 1, trb_1: 1 }, 0),
               2: clonePartMap({ trn_1: 1, whl_1: 1, ecu_1: 1 }, 0),
               3: clonePartMap({ eng_2: 1, trb_2: 1, nos_1: 1 }, 0),
               4: clonePartMap({ trn_2: 1, whl_2: 1, ecu_2: 1 }, 0),
               5: clonePartMap({ eng_2: 1, trb_2: 1, nos_2: 1 }, 0)
-            },
+            }),
             upgradeStages: nissanStages
           },
           {
@@ -479,7 +545,7 @@
             targetStars: 5,
             requirementsByStars: bmwReqs,
             dailySubEvents: bmwSubEvents,
-            dailyFixedDrops: {
+            dailyFixedDrops: computeFixedDropsFromSubEvents(7, bmwSubEvents, {
               1: clonePartMap({ eng_1: 1, trb_1: 1 }, 0),
               2: clonePartMap({ trn_1: 1, whl_1: 1 }, 0),
               3: clonePartMap({ ecu_1: 1, nos_1: 1, eng_2: 1 }, 0),
@@ -487,8 +553,8 @@
               5: clonePartMap({ ecu_2: 1, nos_2: 1, eng_2: 1 }, 0),
               6: clonePartMap({ trb_2: 1, trn_2: 1, whl_2: 1 }, 0),
               7: clonePartMap({ eng_2: 1, trb_2: 1, nos_2: 1 }, 0)
-            },
-            upgradeStages: createDefaultUpgradeStages(7)
+            }),
+            upgradeStages: bmwStages
           }
         ];
       }
@@ -497,73 +563,69 @@
       // 3. СОСТОЯНИЕ И LOCALSTORAGE (С ПРИВЯЗКОЙ К TELEGRAM USER ID)
       // =========================================================================
       function detectCurrentUser() {
-            // 1. Стандартный путь Telegram WebApp
-            try {
-              const tgUser =
-                window.Telegram &&
-                window.Telegram.WebApp &&
-                window.Telegram.WebApp.initDataUnsafe &&
-                window.Telegram.WebApp.initDataUnsafe.user;
-              if (tgUser && tgUser.id) {
-                const fullName = [tgUser.first_name, tgUser.last_name]
+        try {
+          const tgUser =
+            window.Telegram &&
+            window.Telegram.WebApp &&
+            window.Telegram.WebApp.initDataUnsafe &&
+            window.Telegram.WebApp.initDataUnsafe.user;
+          if (tgUser && tgUser.id) {
+            const fullName = [tgUser.first_name, tgUser.last_name]
+              .filter(Boolean)
+              .join(' ')
+              .trim();
+            return {
+              id: String(tgUser.id),
+              name: tgUser.username ? `@${tgUser.username}` : fullName || `Игрок ${tgUser.id}`,
+            };
+          }
+        } catch (_) {}
+
+        try {
+          const rawInitData = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData;
+          if (rawInitData) {
+            const params = new URLSearchParams(rawInitData);
+            const userJson = params.get('user');
+            if (userJson) {
+              const parsedUser = JSON.parse(userJson);
+              if (parsedUser && parsedUser.id) {
+                const fullName = [parsedUser.first_name, parsedUser.last_name]
                   .filter(Boolean)
                   .join(' ')
                   .trim();
                 return {
-                  id: String(tgUser.id),
-                  name: tgUser.username ? `@${tgUser.username}` : fullName || `Игрок ${tgUser.id}`,
+                  id: String(parsedUser.id),
+                  name: parsedUser.username
+                    ? `@${parsedUser.username}`
+                    : fullName || `Игрок ${parsedUser.id}`,
                 };
               }
-            } catch (_) {}
-          
-            // 2. Запасной вариант: парсим user из initData, если initDataUnsafe.user пуст
-            try {
-              const rawInitData = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData;
-              if (rawInitData) {
-                const params = new URLSearchParams(rawInitData);
-                const userJson = params.get('user');
-                if (userJson) {
-                  const parsedUser = JSON.parse(userJson);
-                  if (parsedUser && parsedUser.id) {
-                    const fullName = [parsedUser.first_name, parsedUser.last_name]
-                      .filter(Boolean)
-                      .join(' ')
-                      .trim();
-                    return {
-                      id: String(parsedUser.id),
-                      name: parsedUser.username
-                        ? `@${parsedUser.username}`
-                        : fullName || `Игрок ${parsedUser.id}`,
-                    };
-                  }
-                }
-              }
-            } catch (_) {}
-          
-            // 3. Параметр ?tg_id= в URL страницы/iframe
-            try {
-              const urlId = new URLSearchParams(window.location.search).get('tg_id');
-              if (urlId) {
-                return {
-                  id: String(urlId).trim(),
-                  name: `Игрок ${String(urlId).trim()}`,
-                };
-              }
-            } catch (_) {}
-          
-            // 4. Отладочный ID в localStorage
-            try {
-              const debugId = localStorage.getItem('nfs_debug_tg_id');
-              if (debugId) {
-                return {
-                  id: String(debugId),
-                  name: localStorage.getItem('nfs_debug_tg_name') || `Игрок ${debugId}`,
-                };
-              }
-            } catch (_) {}
-          
-            return { id: 'local_player', name: 'Локальный игрок' };
+            }
           }
+        } catch (_) {}
+
+        try {
+          const urlId = new URLSearchParams(window.location.search).get('tg_id');
+          if (urlId) {
+            return {
+              id: String(urlId).trim(),
+              name: `Игрок ${String(urlId).trim()}`,
+            };
+          }
+        } catch (_) {}
+
+        try {
+          const debugId = localStorage.getItem('nfs_debug_tg_id');
+          if (debugId) {
+            return {
+              id: String(debugId),
+              name: localStorage.getItem('nfs_debug_tg_name') || `Игрок ${debugId}`,
+            };
+          }
+        } catch (_) {}
+
+        return { id: 'local_player', name: 'Локальный игрок' };
+      }
 
       const CURRENT_USER = detectCurrentUser();
       const TELEGRAM_USER_ID = CURRENT_USER.id;
@@ -575,23 +637,25 @@
       const STORAGE_KEY = `nfs_nl_assistant_v3_${TELEGRAM_USER_ID}`;
 
       function createEmptyCarProgress(car) {
+        const safeDays = normalizeDaysCount(car && car.days, 7);
+        const stages = normalizeUpgradeStagesList(car && car.upgradeStages, safeDays);
         return {
-          targetStars: car.targetStars || 4,
+          targetStars: (car && car.targetStars) || 4,
           selectedDay: 1,
-          selectedStageId: (car.upgradeStages && car.upgradeStages[0] && car.upgradeStages[0].id) || 'stage_1',
+          selectedStageId: (stages[0] && stages[0].id) || 'stage_1',
           loggedParts: emptyPartMap(0),
           warehouseStock: emptyPartMap(0),
           checkedConversions: {},
           completedDays: {},
           completedSubEvents: {},
           actionHistory: [],
-          upgradeStages: JSON.parse(JSON.stringify(car.upgradeStages || createDefaultUpgradeStages(car.days || 5)))
+          upgradeStages: JSON.parse(JSON.stringify(stages))
         };
       }
 
       function loadState() {
         const fallbackCars = createInitialCars();
-        const allowedTabs = isCurrentUserAdmin() ? ['hunt', 'audit', 'guide', 'admin'] : ['hunt', 'audit', 'guide'];
+        const allowedTabs = ['hunt', 'audit', 'guide'];
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
           if (!raw) {
@@ -610,7 +674,22 @@
             };
           }
           const parsed = JSON.parse(raw);
-          const cars = Array.isArray(parsed.cars) && parsed.cars.length ? parsed.cars : fallbackCars;
+          const rawCars = Array.isArray(parsed.cars) && parsed.cars.length ? parsed.cars : fallbackCars;
+          const cars = rawCars.map((c) => {
+            const safeDays = normalizeDaysCount(c.days, 7);
+            const subEvs = c.dailySubEvents && typeof c.dailySubEvents === 'object'
+              ? c.dailySubEvents
+              : buildDefaultSubEventsForCar(safeDays);
+            const stages = normalizeUpgradeStagesList(c.upgradeStages, safeDays);
+            return {
+              ...c,
+              days: safeDays,
+              dailySubEvents: subEvs,
+              dailyFixedDrops: computeFixedDropsFromSubEvents(safeDays, subEvs, c.dailyFixedDrops || {}),
+              upgradeStages: stages
+            };
+          });
+
           const selectedCarId = cars.some((c) => c.id === parsed.selectedCarId) ? parsed.selectedCarId : cars[0].id;
           const editedCarIds = Array.isArray(parsed.editedCarIds)
             ? parsed.editedCarIds.filter((id) => cars.some((c) => c.id === id))
@@ -629,9 +708,10 @@
               p.completedDays = p.completedDays && typeof p.completedDays === 'object' ? p.completedDays : {};
               p.completedSubEvents = p.completedSubEvents && typeof p.completedSubEvents === 'object' ? p.completedSubEvents : {};
               p.actionHistory = Array.isArray(p.actionHistory) ? p.actionHistory : [];
-              if (!Array.isArray(p.upgradeStages) || !p.upgradeStages.length) {
-                p.upgradeStages = createDefaultUpgradeStages(c.days || 5);
-              }
+              p.upgradeStages = normalizeUpgradeStagesList(
+                Array.isArray(p.upgradeStages) && p.upgradeStages.length ? p.upgradeStages : c.upgradeStages,
+                c.days
+              );
             }
           }
 
@@ -713,7 +793,6 @@
           if (progressCarId && !outbox.progressCarIds.includes(progressCarId)) {
             outbox.progressCarIds.push(progressCarId);
           }
-          // Только реальный админ может пушить эталон напрямую в cars_templates
           if (templateCarId && isCurrentUserAdmin() && !outbox.templateCarIds.includes(templateCarId)) {
             outbox.templateCarIds.push(templateCarId);
           }
@@ -743,24 +822,30 @@
         }
 
         function extractCustomOverrides(car, prog) {
+          const safeDays = normalizeDaysCount(car && car.days, 7);
+          const stages = normalizeUpgradeStagesList((prog && prog.upgradeStages) || (car && car.upgradeStages), safeDays);
           return {
-            days: car.days,
-            dailySubEvents: car.dailySubEvents || {},
-            dailyFixedDrops: car.dailyFixedDrops || {},
-            requirementsByStars: car.requirementsByStars || {},
-            upgradeStages: prog.upgradeStages || car.upgradeStages || []
+            days: safeDays,
+            dailySubEvents: (car && car.dailySubEvents) || {},
+            dailyFixedDrops: computeFixedDropsFromSubEvents(safeDays, (car && car.dailySubEvents) || {}, (car && car.dailyFixedDrops) || {}),
+            requirementsByStars: (car && car.requirementsByStars) || {},
+            upgradeStages: stages
           };
         }
 
         function applyOverridesToCar(templateCar, overrides) {
           const merged = JSON.parse(JSON.stringify(templateCar));
+          const baseDays = normalizeDaysCount(merged.days, 7);
+          merged.days = baseDays;
+          merged.upgradeStages = normalizeUpgradeStagesList(merged.upgradeStages, baseDays);
+          merged.dailyFixedDrops = computeFixedDropsFromSubEvents(baseDays, merged.dailySubEvents || {}, merged.dailyFixedDrops || {});
+
           if (!overrides || typeof overrides !== 'object') return merged;
-          if (overrides.days === 5 || overrides.days === 7) merged.days = overrides.days;
+          if (Number(overrides.days) >= 1) {
+            merged.days = normalizeDaysCount(overrides.days, baseDays);
+          }
           if (overrides.dailySubEvents && typeof overrides.dailySubEvents === 'object') {
             merged.dailySubEvents = overrides.dailySubEvents;
-          }
-          if (overrides.dailyFixedDrops && typeof overrides.dailyFixedDrops === 'object') {
-            merged.dailyFixedDrops = overrides.dailyFixedDrops;
           }
           if (overrides.requirementsByStars && typeof overrides.requirementsByStars === 'object') {
             merged.requirementsByStars = {
@@ -769,8 +854,13 @@
             };
           }
           if (Array.isArray(overrides.upgradeStages) && overrides.upgradeStages.length) {
-            merged.upgradeStages = overrides.upgradeStages;
+            merged.upgradeStages = normalizeUpgradeStagesList(overrides.upgradeStages, merged.days);
           }
+          merged.dailyFixedDrops = computeFixedDropsFromSubEvents(
+            merged.days,
+            merged.dailySubEvents || {},
+            overrides.dailyFixedDrops || merged.dailyFixedDrops || {}
+          );
           return merged;
         }
 
@@ -790,14 +880,16 @@
         }
 
         function serializeCarTemplate(car, adminTelegramId) {
+          const safeDays = normalizeDaysCount(car && car.days, 7);
+          const stages = normalizeUpgradeStagesList(car && car.upgradeStages, safeDays);
           return {
             id: String(car.id),
             name: String(car.name),
-            days: Number(car.days === 5 ? 5 : 7),
+            days: safeDays,
             target_stars: Number(car.targetStars || 4),
             requirements_by_stars: car.requirementsByStars || { '3': {}, '4': {}, '5': {} },
             daily_sub_events: car.dailySubEvents || {},
-            upgrade_stages: car.upgradeStages || [],
+            upgrade_stages: stages,
             admin_telegram_id: String(adminTelegramId)
           };
         }
@@ -855,20 +947,24 @@
         function mergeCloudIntoState(appState, cloudPayload) {
           const outbox = loadOutbox(TELEGRAM_USER_ID);
           const templatesById = new Map(
-            (cloudPayload.templates || []).map((t) => [
-              String(t.id),
-              {
-                id: String(t.id),
-                name: t.name,
-                days: Number(t.days) === 5 ? 5 : 7,
-                targetStars: Number(t.target_stars) || 4,
-                requirementsByStars: t.requirements_by_stars || { '3': {}, '4': {}, '5': {} },
-                dailySubEvents: t.daily_sub_events || {},
-                dailyFixedDrops: {},
-                upgradeStages: Array.isArray(t.upgrade_stages) ? t.upgrade_stages : [],
-                adminTelegramId: t.admin_telegram_id ? String(t.admin_telegram_id) : null
-              }
-            ])
+            (cloudPayload.templates || []).map((t) => {
+              const tDays = normalizeDaysCount(t.days, 7);
+              const tSubEvents = t.daily_sub_events || {};
+              return [
+                String(t.id),
+                {
+                  id: String(t.id),
+                  name: t.name,
+                  days: tDays,
+                  targetStars: Number(t.target_stars) || 4,
+                  requirementsByStars: t.requirements_by_stars || { '3': {}, '4': {}, '5': {} },
+                  dailySubEvents: tSubEvents,
+                  dailyFixedDrops: computeFixedDropsFromSubEvents(tDays, tSubEvents, {}),
+                  upgradeStages: normalizeUpgradeStagesList(t.upgrade_stages, tDays),
+                  adminTelegramId: t.admin_telegram_id ? String(t.admin_telegram_id) : null
+                }
+              ];
+            })
           );
 
           const progressByCarId = new Map(
@@ -907,10 +1003,12 @@
               completedDays: row.completed_days || {},
               completedSubEvents: row.completed_sub_events || {},
               actionHistory: Array.isArray(row.action_history) ? row.action_history : [],
-              upgradeStages:
+              upgradeStages: normalizeUpgradeStagesList(
                 row.custom_overrides && Array.isArray(row.custom_overrides.upgradeStages)
                   ? row.custom_overrides.upgradeStages
-                  : baseProg.upgradeStages
+                  : carObj.upgradeStages,
+                carObj.days
+              )
             };
           }
 
@@ -1025,26 +1123,6 @@
           }, 600);
         }
 
-        // =====================================================================
-        // СИСТЕМА МОДЕРАЦИИ ПРАВОК ШАБЛОНОВ (template_suggestions)
-        // =====================================================================
-        function setByPath(obj, dotPath, newValue) {
-          const clone = JSON.parse(JSON.stringify(obj || {}));
-          const keys = String(dotPath).split('.').filter(Boolean);
-          if (!keys.length) return clone;
-          let cur = clone;
-          for (let i = 0; i < keys.length - 1; i++) {
-            const k = keys[i];
-            const nextIsIdx = /^\d+$/.test(keys[i + 1]);
-            if (cur[k] === null || cur[k] === undefined || typeof cur[k] !== 'object') {
-              cur[k] = nextIsIdx ? [] : {};
-            }
-            cur = cur[k];
-          }
-          cur[keys[keys.length - 1]] = newValue;
-          return clone;
-        }
-
         async function submitTemplateSuggestion({ carId, fieldType, path, oldValue, newValue, label }) {
           if (!isConfigured() || !carId || !path) return null;
           if (String(oldValue) === String(newValue)) return null;
@@ -1078,110 +1156,39 @@
           return Array.isArray(rows) ? rows[0] : rows;
         }
 
-        async function fetchPendingSuggestions() {
-          if (!isConfigured() || !isCurrentUserAdmin()) return [];
-          const res = await fetch(
-            `${SUPABASE_URL}/rest/v1/template_suggestions?status=eq.pending&order=created_at.asc`,
-            { headers: buildHeaders(TELEGRAM_USER_ID) }
-          );
+        async function submitNewCarSuggestion(car) {
+          if (!isConfigured()) throw new Error('Облачное хранилище не настроено');
+          if (!car || !car.id || !car.name) throw new Error('Не хватает данных новой машины');
+          const safeDays = normalizeDaysCount(car.days, 7);
+          const stages = normalizeUpgradeStagesList(car.upgradeStages, safeDays);
+          const template = {
+            id: String(car.id),
+            name: String(car.name),
+            days: safeDays,
+            target_stars: Number(car.targetStars || 4),
+            requirements_by_stars: car.requirementsByStars || { '3': {}, '4': {}, '5': {} },
+            daily_sub_events: car.dailySubEvents || {},
+            upgrade_stages: stages
+          };
+          const body = {
+            car_id: String(car.id),
+            author_tg_id: String(TELEGRAM_USER_ID),
+            author_name: String(CURRENT_USER.name || `ID ${TELEGRAM_USER_ID}`),
+            field_type: 'new_car',
+            diff_payload: { kind: 'new_car', car: template },
+            status: 'pending'
+          };
+          const res = await fetch(`${SUPABASE_URL}/rest/v1/template_suggestions`, {
+            method: 'POST',
+            headers: buildHeaders(TELEGRAM_USER_ID, { Prefer: 'return=representation' }),
+            body: JSON.stringify(body)
+          });
           if (!res.ok) {
             const txt = await res.text().catch(() => '');
-            throw new Error(`Не удалось загрузить очередь (${res.status}): ${txt}`);
+            throw new Error(`Не удалось отправить машину на модерацию (${res.status}): ${txt}`);
           }
-          const rows = await res.json();
-          return Array.isArray(rows) ? rows : [];
-        }
-
-        async function approveSuggestion(suggestion) {
-          if (!isConfigured() || !isCurrentUserAdmin() || !suggestion) return;
-          const diff = suggestion.diff_payload || {};
-          if (!diff.path) throw new Error('В заявке не указан путь diff_payload.path');
-
-          // 1. Загружаем эталонный шаблон машины из cars_templates
-          const getRes = await fetch(
-            `${SUPABASE_URL}/rest/v1/cars_templates?id=eq.${encodeURIComponent(suggestion.car_id)}&select=*`,
-            { headers: buildHeaders(TELEGRAM_USER_ID) }
-          );
-          if (!getRes.ok) throw new Error(`Ошибка чтения cars_templates (${getRes.status})`);
-          const rows = await getRes.json();
-          const tplRow = Array.isArray(rows) ? rows[0] : null;
-          if (!tplRow) throw new Error(`Машина "${suggestion.car_id}" не найдена в cars_templates`);
-
-          // 2. Применяем изменение в соответствующую jsonb-колонку
-          const parts = String(diff.path).split('.').filter(Boolean);
-          const rootCol = parts[0];
-          const subPath = parts.slice(1).join('.');
-          const patchBody = { updated_at: new Date().toISOString() };
-
-          if (['requirements_by_stars', 'daily_sub_events', 'upgrade_stages'].includes(rootCol)) {
-            patchBody[rootCol] = subPath
-              ? setByPath(tplRow[rootCol], subPath, diff.newValue)
-              : diff.newValue;
-          } else if (suggestion.field_type === 'requirement') {
-            patchBody.requirements_by_stars = setByPath(tplRow.requirements_by_stars, diff.path, diff.newValue);
-          } else if (suggestion.field_type === 'subevent') {
-            patchBody.daily_sub_events = setByPath(tplRow.daily_sub_events, diff.path, diff.newValue);
-          } else if (suggestion.field_type === 'upgrade_stage') {
-            patchBody.upgrade_stages = setByPath(tplRow.upgrade_stages, diff.path, diff.newValue);
-          } else {
-            throw new Error(`Неизвестный путь изменения: ${diff.path}`);
-          }
-
-          // 3. Обновляем эталон в cars_templates для всех игроков
-          const patchTplRes = await fetch(
-            `${SUPABASE_URL}/rest/v1/cars_templates?id=eq.${encodeURIComponent(suggestion.car_id)}`,
-            {
-              method: 'PATCH',
-              headers: buildHeaders(TELEGRAM_USER_ID, { Prefer: 'return=minimal' }),
-              body: JSON.stringify(patchTplBodyWithCompat(patchBody))
-            }
-          );
-          if (!patchTplRes.ok) {
-            const errTxt = await patchTplRes.text().catch(() => '');
-            throw new Error(`Не удалось обновить шаблон (${patchTplRes.status}): ${errTxt}`);
-          }
-
-          // 4. Меняем статус заявки на approved
-          const patchSugRes = await fetch(
-            `${SUPABASE_URL}/rest/v1/template_suggestions?id=eq.${encodeURIComponent(suggestion.id)}`,
-            {
-              method: 'PATCH',
-              headers: buildHeaders(TELEGRAM_USER_ID, { Prefer: 'return=minimal' }),
-              body: JSON.stringify({
-                status: 'approved',
-                reviewed_at: new Date().toISOString(),
-                reviewed_by: String(TELEGRAM_USER_ID)
-              })
-            }
-          );
-          if (!patchSugRes.ok) {
-            const errTxt = await patchSugRes.text().catch(() => '');
-            throw new Error(`Не удалось обновить статус заявки (${patchSugRes.status}): ${errTxt}`);
-          }
-        }
-
-        function patchTplBodyWithCompat(body) {
-          return body;
-        }
-
-        async function rejectSuggestion(suggestionId) {
-          if (!isConfigured() || !isCurrentUserAdmin() || !suggestionId) return;
-          const res = await fetch(
-            `${SUPABASE_URL}/rest/v1/template_suggestions?id=eq.${encodeURIComponent(suggestionId)}`,
-            {
-              method: 'PATCH',
-              headers: buildHeaders(TELEGRAM_USER_ID, { Prefer: 'return=minimal' }),
-              body: JSON.stringify({
-                status: 'rejected',
-                reviewed_at: new Date().toISOString(),
-                reviewed_by: String(TELEGRAM_USER_ID)
-              })
-            }
-          );
-          if (!res.ok) {
-            const errTxt = await res.text().catch(() => '');
-            throw new Error(`Не удалось отклонить заявку (${res.status}): ${errTxt}`);
-          }
+          const rows = await res.json().catch(() => []);
+          return Array.isArray(rows) ? rows[0] : rows;
         }
 
         if (typeof window !== 'undefined') {
@@ -1198,54 +1205,13 @@
           syncDebounced,
           flushOutbox,
           submitTemplateSuggestion,
-          fetchPendingSuggestions,
-          approveSuggestion,
-          rejectSuggestion
+          submitNewCarSuggestion
         };
       })();
 
       let state = loadState();
       let pendingParsedGuide = null;
       let saveTimer = null;
-
-      // Состояние админ-очереди модерации
-      let adminQueueState = {
-        loading: false,
-        error: null,
-        items: []
-      };
-
-      function updateAdminBadgeCount(count) {
-        const badge = document.getElementById('adminPendingCountBadge');
-        if (!badge) return;
-        badge.textContent = String(count);
-        if (count > 0) {
-          badge.className = 'px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-amber-500/25 text-amber-200 border border-amber-400/40';
-        } else {
-          badge.className = 'px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30';
-        }
-      }
-
-      async function refreshAdminQueue(rerenderIfActive = true) {
-        if (!isCurrentUserAdmin()) return;
-        adminQueueState.loading = true;
-        adminQueueState.error = null;
-        if (rerenderIfActive && state.activeTab === 'admin') {
-          renderView();
-        }
-        try {
-          const items = await CloudStorage.fetchPendingSuggestions();
-          adminQueueState.items = items;
-          updateAdminBadgeCount(items.length);
-        } catch (err) {
-          adminQueueState.error = err.message || 'Ошибка загрузки очереди';
-        } finally {
-          adminQueueState.loading = false;
-          if (rerenderIfActive && state.activeTab === 'admin') {
-            renderView();
-          }
-        }
-      }
 
       function queuePlayerSuggestion(payload) {
         CloudStorage.submitTemplateSuggestion(payload)
@@ -1321,16 +1287,23 @@
       }
 
       function getCarDailySubEvents(car) {
+        const safeDays = normalizeDaysCount(car && car.days, 7);
         if (!car.dailySubEvents || typeof car.dailySubEvents !== 'object') {
-          car.dailySubEvents = buildDefaultSubEventsForCar(car.days || 5);
+          car.dailySubEvents = buildDefaultSubEventsForCar(safeDays);
         }
-        for (let d = 1; d <= (car.days || 5); d++) {
+        for (let d = 1; d <= safeDays; d++) {
           if (!Array.isArray(car.dailySubEvents[d]) || !car.dailySubEvents[d].length) {
-            const def = buildDefaultSubEventsForCar(car.days || 5);
+            const def = buildDefaultSubEventsForCar(safeDays);
             car.dailySubEvents[d] = def[d];
           }
         }
         return car.dailySubEvents;
+      }
+
+      function refreshCarFixedDrops(car) {
+        const safeDays = normalizeDaysCount(car && car.days, 7);
+        const subMap = getCarDailySubEvents(car);
+        car.dailyFixedDrops = computeFixedDropsFromSubEvents(safeDays, subMap, car.dailyFixedDrops || {});
       }
 
       // =========================================================================
@@ -1343,11 +1316,13 @@
           0
         );
 
+        const safeDays = normalizeDaysCount(car && car.days, 7);
         const subEventsMap = getCarDailySubEvents(car);
+        const fixedDropsMap = computeFixedDropsFromSubEvents(safeDays, subEventsMap, car.dailyFixedDrops || {});
         const fixedTotal = emptyPartMap(0);
         const fixedReceived = emptyPartMap(0);
 
-        for (let d = 1; d <= (car.days || 5); d++) {
+        for (let d = 1; d <= safeDays; d++) {
           const dayEvents = subEventsMap[d] || [];
           const hasExplicitPartBindings = dayEvents.some((ev) => Boolean(ev.partId));
           const completedCount = Number(prog.completedSubEvents[d] || 0);
@@ -1362,7 +1337,7 @@
               }
             });
           } else {
-            const dayDrop = (car.dailyFixedDrops && car.dailyFixedDrops[d]) || {};
+            const dayDrop = fixedDropsMap[d] || {};
             for (const p of PARTS_CATALOG) {
               const qty = Number(dayDrop[p.id] || 0);
               if (qty > 0) {
@@ -1434,6 +1409,15 @@
 
       function renderHeaderAndNav() {
         syncAdminPanelButton();
+
+        const tgBadge = document.getElementById('telegramIdBadge');
+        if (tgBadge) {
+          const idDisplay = TELEGRAM_USER_ID && TELEGRAM_USER_ID !== 'local_player'
+            ? `ID: ${TELEGRAM_USER_ID}`
+            : 'ID: локально';
+          tgBadge.textContent = idDisplay;
+          tgBadge.title = `${CURRENT_USER.name} (${TELEGRAM_USER_ID})`;
+        }
 
         const carSelect = document.getElementById('carSelect');
         if (carSelect) {
@@ -1512,7 +1496,7 @@
           <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <div>
-                <div class="text-xs text-tg-muted font-medium">Прогресс фарма по гайду</div>
+                <div class="text-xs text-tg-muted font-medium">Прогресс фарма по гайду (${car.days} дн.)</div>
                 <div class="text-lg font-extrabold text-white leading-tight">
                   Осталось добыть: <span class="text-tg-accent">${stats.totalRemaining}</span>
                   <span class="text-xs font-semibold text-tg-muted">из ${stats.totalNeededToFarm}</span>
@@ -1689,54 +1673,121 @@
       }
 
       // =========================================================================
-      // 7. ВКЛАДКА 2: РАСЧЁТЫ И СВЕРКА
+      // 7. ВКЛАДКА 2: РАСЧЁТЫ И СВЕРКА (С ЗВЁЗДНЫМИ НАЗВАНИЯМИ АПОВ МАШИНЫ)
       // =========================================================================
+      function summarizeStageByTier(stage) {
+        const parts = (stage && stage.parts) || {};
+        let seg = 0;
+        let cmp = 0;
+        let conv = 0;
+        for (const p of PARTS_CATALOG) {
+          const val = Number(parts[p.id]) || 0;
+          if (p.tier === 1) seg += val;
+          else if (p.tier === 2) cmp += val;
+          else if (p.tier === 3) conv += val;
+        }
+        return { seg, cmp, conv, total: seg + cmp + conv };
+      }
+
       function renderAuditView(car, prog) {
-        const stages = prog.upgradeStages || [];
+        const stages = normalizeUpgradeStagesList(prog.upgradeStages || car.upgradeStages, car.days);
+        prog.upgradeStages = stages;
         const activeStage = stages.find((s) => s.id === prog.selectedStageId) || stages[0];
+        const stageSummary = summarizeStageByTier(activeStage);
 
         return `
           <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <div>
                 <h1 class="text-base font-extrabold text-white">Этапы апгрейда и сверка склада</h1>
-                <p class="text-[11px] text-tg-muted">Закладки апов по 6 узлам (Сегмент / Компонент / Переделка)</p>
+                <p class="text-[11px] text-tg-muted">Индивидуальные апы машины, звёзды этапа и нормы деталей</p>
               </div>
-              <button
-                id="syncStockFromLoggedBtn"
-                type="button"
-                class="touch-btn px-2.5 py-1.5 rounded-xl bg-tg-bg hover:bg-slate-800 border border-tg-border text-[11px] font-bold text-sky-300 shrink-0"
-              >
-                Синхр. с добычей
-              </button>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button
+                  id="addUpgradeStageBtn"
+                  type="button"
+                  class="touch-btn px-2.5 py-1.5 rounded-xl bg-tg-bg hover:bg-slate-800 border border-tg-border text-[11px] font-bold text-amber-300"
+                >
+                  + Ап
+                </button>
+                <button
+                  id="syncStockFromLoggedBtn"
+                  type="button"
+                  class="touch-btn px-2.5 py-1.5 rounded-xl bg-tg-bg hover:bg-slate-800 border border-tg-border text-[11px] font-bold text-sky-300"
+                >
+                  Синхр. с добычей
+                </button>
+              </div>
             </div>
 
             <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               ${stages.map((st) => {
                 const isSel = activeStage && st.id === activeStage.id;
-                const stageSum = PARTS_CATALOG.reduce((acc, p) => acc + (Number(st.parts[p.id]) || 0), 0);
+                const sum = summarizeStageByTier(st);
                 return `
                   <button
                     type="button"
                     data-stage-id="${escapeHtml(st.id)}"
-                    class="stage-tab-btn touch-btn shrink-0 px-3 py-2 rounded-xl text-xs font-extrabold border ${
+                    class="stage-tab-btn touch-btn shrink-0 px-3 py-2 rounded-xl text-xs font-extrabold border flex items-center gap-1.5 ${
                       isSel
                         ? 'bg-tg-accent text-slate-950 border-tg-accent'
                         : 'bg-tg-bg text-slate-200 border-tg-border hover:bg-tg-cardHover'
                     }"
                   >
-                    ${escapeHtml(st.label)} <span class="opacity-75">(${stageSum})</span>
+                    <span>${escapeHtml(st.label)}</span>
+                    <span class="${isSel ? 'text-slate-900' : 'text-amber-300'}">${escapeHtml(st.starLabel || '*')}</span>
+                    <span class="opacity-75">(${sum.total})</span>
                   </button>
                 `;
               }).join('')}
             </div>
 
             ${activeStage ? `
-              <div class="bg-tg-bg/80 border border-tg-border rounded-xl px-3 py-2 flex items-center justify-between text-xs">
-                <span class="text-tg-muted">${escapeHtml(activeStage.note || activeStage.label)}</span>
-                <span class="font-bold text-white">
-                  Рецепт этапа: <b class="text-tg-accent">${PARTS_CATALOG.reduce((acc, p) => acc + (Number(activeStage.parts[p.id]) || 0), 0)}</b> шт.
-                </span>
+              <div class="bg-tg-bg/80 border border-tg-border rounded-xl p-2.5 space-y-2">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label class="block text-[10px] uppercase font-bold text-tg-muted mb-1">Название апа</label>
+                    <input
+                      id="stageLabelInput"
+                      type="text"
+                      value="${escapeHtml(activeStage.label)}"
+                      placeholder="Например: 1ап"
+                      class="w-full bg-tg-card border border-tg-border rounded-lg px-2.5 py-1.5 text-xs font-bold text-white focus:outline-none focus:border-tg-accent"
+                    />
+                  </div>
+                  <div>
+                    <label class="block text-[10px] uppercase font-bold text-tg-muted mb-1">Звёзды апа (*)</label>
+                    <input
+                      id="stageStarsInput"
+                      type="text"
+                      value="${escapeHtml(activeStage.starLabel || '*')}"
+                      placeholder="Например: *, **, ***"
+                      class="w-full bg-tg-card border border-tg-border rounded-lg px-2.5 py-1.5 text-xs font-extrabold text-amber-300 focus:outline-none focus:border-tg-accent"
+                    />
+                  </div>
+                  <div>
+                    <label class="block text-[10px] uppercase font-bold text-tg-muted mb-1">Описание / PR</label>
+                    <input
+                      id="stageNoteInput"
+                      type="text"
+                      value="${escapeHtml(activeStage.note || '')}"
+                      placeholder="Этап или порог PR"
+                      class="w-full bg-tg-card border border-tg-border rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-tg-accent"
+                    />
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs pt-0.5">
+                  <span class="text-slate-200 font-semibold">
+                    <b>${escapeHtml(activeStage.label)} ${escapeHtml(activeStage.starLabel || '')}</b>:
+                    сегментов <b class="text-sky-300">${stageSummary.seg}</b>,
+                    компонентов <b class="text-emerald-300">${stageSummary.cmp}</b>,
+                    передельников <b class="text-amber-300">${stageSummary.conv}</b>
+                  </span>
+                  <span class="font-bold text-white">
+                    Всего: <b class="text-tg-accent">${stageSummary.total}</b> шт.
+                  </span>
+                </div>
               </div>
             ` : ''}
           </section>
@@ -1830,7 +1881,7 @@
       }
 
       // =========================================================================
-      // 8. ПАРСЕР ГАЙДА
+      // 8. ПАРСЕР ГАЙДА (ПОДДЕРЖКА ЛЮБОГО ЧИСЛА ДНЕЙ И СОБЫТИЙ 5–16+)
       // =========================================================================
       function resolvePartIdByName(rawName) {
         const clean = String(rawName || '')
@@ -1857,7 +1908,7 @@
           try {
             const jsonPkg = JSON.parse(trimmed);
             if (jsonPkg && typeof jsonPkg === 'object' && jsonPkg.dailySubEvents) {
-              const days = Math.min(7, Math.max(5, Number(jsonPkg.days || currentCar.days || 5)));
+              const days = normalizeDaysCount(jsonPkg.days || currentCar.days || 7, 7);
               const dailySubEvents = buildDefaultSubEventsForCar(days, {});
               for (let d = 1; d <= days; d++) {
                 if (Array.isArray(jsonPkg.dailySubEvents[d])) {
@@ -1868,14 +1919,7 @@
                   }));
                 }
               }
-              const dailyFixedDrops = {};
-              for (let d = 1; d <= days; d++) {
-                const dm = emptyPartMap(0);
-                (dailySubEvents[d] || []).forEach((ev) => {
-                  if (ev && ev.partId) dm[ev.partId] += 1;
-                });
-                dailyFixedDrops[d] = dm;
-              }
+              const dailyFixedDrops = computeFixedDropsFromSubEvents(days, dailySubEvents, jsonPkg.dailyFixedDrops || {});
               const requirements = clonePartMap(jsonPkg.requirements || {}, 0);
               return {
                 carName: jsonPkg.carName || currentCar.name,
@@ -1884,23 +1928,44 @@
                 dailySubEvents,
                 dailyFixedDrops,
                 requirements,
-                upgradeStages: Array.isArray(jsonPkg.upgradeStages) ? jsonPkg.upgradeStages : null,
+                upgradeStages: Array.isArray(jsonPkg.upgradeStages)
+                  ? normalizeUpgradeStagesList(jsonPkg.upgradeStages, days)
+                  : null,
                 foundAnyReq: PARTS_CATALOG.some((p) => (requirements[p.id] || 0) > 0)
               };
             }
           } catch (_) {}
         }
 
-        const strippedText = trimmed.replace(/<[^>]+>/g, '\n').replace(/&nbsp;/gi, ' ');
+        const strippedText = trimmed.replace(/<[^>]+>/g, '\\n').replace(/&nbsp;/gi, ' ');
         const lines = strippedText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-        const days = currentCar.days || 5;
-        const dailySubEvents = JSON.parse(JSON.stringify(getCarDailySubEvents(currentCar)));
+        let days = normalizeDaysCount(currentCar.days, 7);
+        for (const line of lines) {
+          const dMatch = line.match(/день\s*(\d{1,2})/i);
+          if (dMatch) {
+            const dNum = Number(dMatch[1]);
+            if (dNum > days && dNum <= 30) days = dNum;
+          }
+        }
+
+        const dailySubEvents = buildDefaultSubEventsForCar(days, {});
+        const existingSub = getCarDailySubEvents(currentCar);
+        for (let d = 1; d <= days; d++) {
+          if (Array.isArray(existingSub[d]) && existingSub[d].length) {
+            dailySubEvents[d] = existingSub[d].map((ev, idx) => ({
+              num: idx + 1,
+              title: ev.title || `Событие ${idx + 1}`,
+              partId: ev.partId || null
+            }));
+          }
+        }
+
         const requirements = emptyPartMap(0);
         let currentDay = 1;
         let foundAnyReq = false;
 
         for (const line of lines) {
-          const dayMatch = line.match(/день\s*(\d)/i);
+          const dayMatch = line.match(/день\s*(\d{1,2})/i);
           if (dayMatch) {
             const dNum = Number(dayMatch[1]);
             if (dNum >= 1 && dNum <= days) {
@@ -1912,7 +1977,16 @@
           if (evMatch) {
             const evNum = Number(evMatch[1]);
             const pId = resolvePartIdByName(evMatch[2]);
-            if (pId && dailySubEvents[currentDay] && evNum >= 1 && evNum <= dailySubEvents[currentDay].length) {
+            if (pId && evNum >= 1 && evNum <= 40) {
+              if (!Array.isArray(dailySubEvents[currentDay])) dailySubEvents[currentDay] = [];
+              while (dailySubEvents[currentDay].length < evNum) {
+                const nextNum = dailySubEvents[currentDay].length + 1;
+                dailySubEvents[currentDay].push({
+                  num: nextNum,
+                  title: `Событие ${nextNum}`,
+                  partId: null
+                });
+              }
               dailySubEvents[currentDay][evNum - 1].partId = pId;
               continue;
             }
@@ -1931,14 +2005,7 @@
           }
         }
 
-        const dailyFixedDrops = {};
-        for (let d = 1; d <= days; d++) {
-          const dm = emptyPartMap(0);
-          (dailySubEvents[d] || []).forEach((ev) => {
-            if (ev && ev.partId) dm[ev.partId] += 1;
-          });
-          dailyFixedDrops[d] = dm;
-        }
+        const dailyFixedDrops = computeFixedDropsFromSubEvents(days, dailySubEvents, {});
 
         return {
           carName: currentCar.name,
@@ -2011,7 +2078,7 @@
       // 9. ВКЛАДКА 3: ГАЙД / ПОДЕЛИТЬСЯ + ИСТОРИЯ ИЗМЕНЕНИЙ
       // =========================================================================
       function renderGuideView(car, prog) {
-        const days = car.days || 5;
+        const days = normalizeDaysCount(car.days, 7);
         const selectedDay = Math.min(days, Math.max(1, Number(prog.selectedDay || 1)));
         const subEventsMap = getCarDailySubEvents(car);
         const dayEvents = subEventsMap[selectedDay] || [];
@@ -2044,7 +2111,7 @@
           <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <div>
-                <h1 class="text-base font-extrabold text-white">Гайд события по дням</h1>
+                <h1 class="text-base font-extrabold text-white">Гайд события по дням (${days} дн.)</h1>
                 <p class="text-[11px] text-tg-muted">
                   Нажатие на событие закрывает все предыдущие события дня
                 </p>
@@ -2086,7 +2153,27 @@
               }).join('')}
             </div>
 
-            <div class="space-y-1.5 pt-1">
+            <div class="flex items-center justify-between gap-2 bg-tg-bg/70 border border-tg-border rounded-xl px-3 py-2 text-xs">
+              <span class="text-tg-muted font-semibold">Событий в День ${selectedDay}: <b class="text-white">${dayEvents.length}</b></span>
+              <div class="flex items-center gap-1.5">
+                <button
+                  id="removeSubEventBtn"
+                  type="button"
+                  class="touch-btn px-2.5 py-1 rounded-lg bg-tg-card hover:bg-slate-800 border border-tg-border text-xs font-extrabold text-slate-300"
+                >
+                  − Событие
+                </button>
+                <button
+                  id="addSubEventBtn"
+                  type="button"
+                  class="touch-btn px-2.5 py-1 rounded-lg bg-tg-card hover:bg-slate-800 border border-tg-border text-xs font-extrabold text-tg-accent"
+                >
+                  + Событие
+                </button>
+              </div>
+            </div>
+
+            <div class="space-y-1.5 pt-0.5">
               ${dayEvents.map((ev, idx) => {
                 const evNum = idx + 1;
                 const isDone = allDayDone || evNum <= completedCount;
@@ -2125,7 +2212,7 @@
 
             <div class="bg-tg-bg/70 border border-tg-border rounded-xl p-2.5 space-y-1.5">
               <div class="text-[11px] font-bold text-tg-muted">
-                Итого фиксированных деталей за День ${selectedDay}:
+                Фиксированные материалы машины за День ${selectedDay}:
               </div>
               ${dayFixedEntries.length === 0 ? `
                 <div class="text-xs text-tg-muted">Нет фиксированных деталей за этот день.</div>
@@ -2268,6 +2355,7 @@
       function renderView() {
         const car = getCurrentCar();
         const prog = getCurrentProgress();
+        refreshCarFixedDrops(car);
         const stats = computeEventStats(car, prog);
 
         renderHeaderAndNav();
@@ -2281,7 +2369,6 @@
         } else if (state.activeTab === 'audit') {
           mainEl.innerHTML = renderAuditView(car, prog);
           bindAuditEvents(car, prog);
-
         } else {
           mainEl.innerHTML = renderGuideView(car, prog);
           bindGuideEvents(car, prog);
@@ -2395,6 +2482,108 @@
           });
         });
 
+        const addStageBtn = document.getElementById('addUpgradeStageBtn');
+        if (addStageBtn) {
+          addStageBtn.addEventListener('click', () => {
+            const stages = normalizeUpgradeStagesList(prog.upgradeStages || car.upgradeStages, car.days);
+            const nextNum = stages.length + 1;
+            const starLabel = '*'.repeat(Math.min(5, nextNum));
+            const newStage = {
+              id: `stage_${Date.now().toString(36)}`,
+              label: `Ап ${nextNum}`,
+              starLabel,
+              note: `Этап ${nextNum}`,
+              parts: emptyPartMap(0)
+            };
+            stages.push(newStage);
+            prog.upgradeStages = stages;
+            prog.selectedStageId = newStage.id;
+            if (isCurrentUserAdmin() && state.roleMode === 'admin') {
+              car.upgradeStages = JSON.parse(JSON.stringify(stages));
+            }
+            markCarEdited(car.id);
+            pushHistory(prog, `Добавлен этап ${newStage.label} ${newStage.starLabel}`);
+            scheduleSave();
+            renderView();
+            showToast(`Добавлен ${newStage.label} ${newStage.starLabel}`);
+          });
+        }
+
+        const stages = normalizeUpgradeStagesList(prog.upgradeStages || car.upgradeStages, car.days);
+        const stageIdx = stages.findIndex((s) => s.id === prog.selectedStageId);
+        const activeStage = stageIdx >= 0 ? stages[stageIdx] : null;
+
+        const labelInput = document.getElementById('stageLabelInput');
+        if (labelInput && activeStage) {
+          labelInput.addEventListener('change', () => {
+            const oldLabel = activeStage.label;
+            const nextLabel = labelInput.value.trim() || `Ап ${stageIdx + 1}`;
+            activeStage.label = nextLabel;
+            prog.upgradeStages = stages;
+            if (isCurrentUserAdmin() && state.roleMode === 'admin') {
+              car.upgradeStages = JSON.parse(JSON.stringify(stages));
+            }
+            queuePlayerSuggestion({
+              carId: car.id,
+              fieldType: 'upgrade_stage',
+              path: `upgrade_stages.${stageIdx}.label`,
+              oldValue: oldLabel,
+              newValue: nextLabel,
+              label: `Название апа ${stageIdx + 1}: ${oldLabel} → ${nextLabel}`
+            });
+            markCarEdited(car.id);
+            scheduleSave();
+            renderView();
+          });
+        }
+
+        const starsInput = document.getElementById('stageStarsInput');
+        if (starsInput && activeStage) {
+          starsInput.addEventListener('change', () => {
+            const oldStars = activeStage.starLabel || '*';
+            const nextStars = starsInput.value.trim() || '*';
+            activeStage.starLabel = nextStars;
+            prog.upgradeStages = stages;
+            if (isCurrentUserAdmin() && state.roleMode === 'admin') {
+              car.upgradeStages = JSON.parse(JSON.stringify(stages));
+            }
+            queuePlayerSuggestion({
+              carId: car.id,
+              fieldType: 'upgrade_stage',
+              path: `upgrade_stages.${stageIdx}.starLabel`,
+              oldValue: oldStars,
+              newValue: nextStars,
+              label: `${activeStage.label}: звёзды ${oldStars} → ${nextStars}`
+            });
+            markCarEdited(car.id);
+            scheduleSave();
+            renderView();
+          });
+        }
+
+        const noteInput = document.getElementById('stageNoteInput');
+        if (noteInput && activeStage) {
+          noteInput.addEventListener('change', () => {
+            const oldNote = activeStage.note || '';
+            const nextNote = noteInput.value.trim();
+            activeStage.note = nextNote;
+            prog.upgradeStages = stages;
+            if (isCurrentUserAdmin() && state.roleMode === 'admin') {
+              car.upgradeStages = JSON.parse(JSON.stringify(stages));
+            }
+            queuePlayerSuggestion({
+              carId: car.id,
+              fieldType: 'upgrade_stage',
+              path: `upgrade_stages.${stageIdx}.note`,
+              oldValue: oldNote,
+              newValue: nextNote,
+              label: `${activeStage.label}: описание`
+            });
+            markCarEdited(car.id);
+            scheduleSave();
+          });
+        }
+
         const syncBtn = document.getElementById('syncStockFromLoggedBtn');
         if (syncBtn) {
           syncBtn.addEventListener('click', () => {
@@ -2410,10 +2599,7 @@
         document.querySelectorAll('.stage-sys-fill-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
             const sysKey = btn.getAttribute('data-stage-sys-fill');
-            const stages = prog.upgradeStages || [];
-            const stageIdx = stages.findIndex((s) => s.id === prog.selectedStageId);
-            const activeStage = stageIdx >= 0 ? stages[stageIdx] : null;
-            if (!activeStage) return;
+            if (!activeStage || stageIdx < 0) return;
             const seg = PARTS_CATALOG.find((p) => p.system === sysKey && p.tier === 1);
             const cmp = PARTS_CATALOG.find((p) => p.system === sysKey && p.tier === 2);
             if (seg) {
@@ -2426,7 +2612,7 @@
                 path: `upgrade_stages.${stageIdx}.parts.${seg.id}`,
                 oldValue: oldSeg,
                 newValue: newSeg,
-                label: `${activeStage.label} · ${seg.name}`
+                label: `${activeStage.label} ${activeStage.starLabel || ''} · ${seg.name}`
               });
             }
             if (cmp) {
@@ -2439,9 +2625,10 @@
                 path: `upgrade_stages.${stageIdx}.parts.${cmp.id}`,
                 oldValue: oldCmp,
                 newValue: newCmp,
-                label: `${activeStage.label} · ${cmp.name}`
+                label: `${activeStage.label} ${activeStage.starLabel || ''} · ${cmp.name}`
               });
             }
+            prog.upgradeStages = stages;
             if (isCurrentUserAdmin() && state.roleMode === 'admin') {
               car.upgradeStages = JSON.parse(JSON.stringify(stages));
             }
@@ -2460,13 +2647,11 @@
             if (!part || !delta) return;
 
             if (target === 'stage') {
-              const stages = prog.upgradeStages || [];
-              const stageIdx = stages.findIndex((s) => s.id === prog.selectedStageId);
-              const activeStage = stageIdx >= 0 ? stages[stageIdx] : null;
-              if (!activeStage) return;
+              if (!activeStage || stageIdx < 0) return;
               const oldVal = Number(activeStage.parts[partId]) || 0;
               const newVal = Math.max(0, oldVal + delta);
               activeStage.parts[partId] = newVal;
+              prog.upgradeStages = stages;
               if (isCurrentUserAdmin() && state.roleMode === 'admin') {
                 car.upgradeStages = JSON.parse(JSON.stringify(stages));
               }
@@ -2476,7 +2661,7 @@
                 path: `upgrade_stages.${stageIdx}.parts.${partId}`,
                 oldValue: oldVal,
                 newValue: newVal,
-                label: `${activeStage.label} · ${part.name}`
+                label: `${activeStage.label} ${activeStage.starLabel || ''} · ${part.name}`
               });
             } else {
               prog.warehouseStock[partId] = Math.max(0, (Number(prog.warehouseStock[partId]) || 0) + delta);
@@ -2490,7 +2675,7 @@
       }
 
       function bindGuideEvents(car, prog) {
-        const days = car.days || 5;
+        const days = normalizeDaysCount(car.days, 7);
         const selectedDay = Math.min(days, Math.max(1, Number(prog.selectedDay || 1)));
 
         document.querySelectorAll('.guide-day-btn').forEach((btn) => {
@@ -2500,6 +2685,46 @@
             renderView();
           });
         });
+
+        const addSubEvBtn = document.getElementById('addSubEventBtn');
+        if (addSubEvBtn) {
+          addSubEvBtn.addEventListener('click', () => {
+            const subEventsMap = getCarDailySubEvents(car);
+            const list = subEventsMap[selectedDay] || [];
+            const nextNum = list.length + 1;
+            list.push({
+              num: nextNum,
+              title: `Событие ${nextNum}`,
+              partId: null
+            });
+            subEventsMap[selectedDay] = list;
+            refreshCarFixedDrops(car);
+            markCarEdited(car.id);
+            scheduleSave();
+            renderView();
+          });
+        }
+
+        const removeSubEvBtn = document.getElementById('removeSubEventBtn');
+        if (removeSubEvBtn) {
+          removeSubEvBtn.addEventListener('click', () => {
+            const subEventsMap = getCarDailySubEvents(car);
+            const list = subEventsMap[selectedDay] || [];
+            if (list.length <= 1) {
+              showToast('В дне должно оставаться минимум 1 событие');
+              return;
+            }
+            list.pop();
+            subEventsMap[selectedDay] = list;
+            if (Number(prog.completedSubEvents[selectedDay] || 0) > list.length) {
+              prog.completedSubEvents[selectedDay] = list.length;
+            }
+            refreshCarFixedDrops(car);
+            markCarEdited(car.id);
+            scheduleSave();
+            renderView();
+          });
+        }
 
         const toggleDayBtn = document.getElementById('toggleDayAllBtn');
         if (toggleDayBtn) {
@@ -2535,6 +2760,7 @@
               const oldPartId = subEventsMap[selectedDay][evNum - 1].partId || null;
               const newPartId = sel.value || null;
               subEventsMap[selectedDay][evNum - 1].partId = newPartId;
+              refreshCarFixedDrops(car);
 
               const oldPartName = oldPartId && PARTS_BY_ID[oldPartId] ? PARTS_BY_ID[oldPartId].name : 'Без детали';
               const newPartName = newPartId && PARTS_BY_ID[newPartId] ? PARTS_BY_ID[newPartId].name : 'Без детали';
@@ -2582,16 +2808,14 @@
         if (applyParsedBtn) {
           applyParsedBtn.addEventListener('click', () => {
             if (!pendingParsedGuide) return;
-            const oldDays = car.days;
             const oldSubEvents = JSON.parse(JSON.stringify(car.dailySubEvents || {}));
             const sk = String(pendingParsedGuide.targetStars || prog.targetStars || 4);
             const oldReqs = JSON.parse(JSON.stringify((car.requirementsByStars && car.requirementsByStars[sk]) || {}));
 
-            car.days = pendingParsedGuide.days;
+            car.days = normalizeDaysCount(pendingParsedGuide.days, car.days);
             car.dailySubEvents = pendingParsedGuide.dailySubEvents;
-            car.dailyFixedDrops = pendingParsedGuide.dailyFixedDrops;
+            car.dailyFixedDrops = computeFixedDropsFromSubEvents(car.days, car.dailySubEvents, pendingParsedGuide.dailyFixedDrops);
 
-            // Отправляем в модерацию изменённые привязки подсобытий
             for (let d = 1; d <= car.days; d++) {
               const newList = car.dailySubEvents[d] || [];
               const oldList = oldSubEvents[d] || [];
@@ -2634,8 +2858,9 @@
               }
             }
             if (Array.isArray(pendingParsedGuide.upgradeStages) && pendingParsedGuide.upgradeStages.length) {
-              car.upgradeStages = pendingParsedGuide.upgradeStages;
-              prog.upgradeStages = JSON.parse(JSON.stringify(pendingParsedGuide.upgradeStages));
+              const normStages = normalizeUpgradeStagesList(pendingParsedGuide.upgradeStages, car.days);
+              car.upgradeStages = normStages;
+              prog.upgradeStages = JSON.parse(JSON.stringify(normStages));
             }
             pendingParsedGuide = null;
             markCarEdited(car.id);
@@ -2656,7 +2881,7 @@
               targetStars: Number(sk),
               requirements: clonePartMap((car.requirementsByStars && car.requirementsByStars[sk]) || {}, 0),
               dailySubEvents: getCarDailySubEvents(car),
-              upgradeStages: prog.upgradeStages || car.upgradeStages || []
+              upgradeStages: normalizeUpgradeStagesList(prog.upgradeStages || car.upgradeStages, car.days)
             };
             copyTextSafe(JSON.stringify(pkg, null, 2), 'JSON-пакет гайда скопирован');
           });
@@ -2671,12 +2896,12 @@
               .filter((p) => (reqs[p.id] || 0) > 0)
               .map((p) => `• ${p.name}: ${reqs[p.id]} шт.`);
 
-            const stageLines = (prog.upgradeStages || []).map((st) => {
+            const stageLines = normalizeUpgradeStagesList(prog.upgradeStages || car.upgradeStages, car.days).map((st) => {
               const partsTxt = PARTS_CATALOG
                 .filter((p) => (st.parts[p.id] || 0) > 0)
                 .map((p) => `${p.name} ×${st.parts[p.id]}`)
                 .join(', ');
-              return `${st.label}: ${partsTxt || 'не заполнено'}`;
+              return `${st.label} ${st.starLabel || ''}: ${partsTxt || 'не заполнено'}`;
             });
 
             const text = [
@@ -2687,9 +2912,19 @@
               '',
               '🔧 Этапы апов:',
               ...stageLines
-            ].join('\n');
+            ].join('\\n');
 
             copyTextSafe(text, 'Гайд и этапы апов скопированы');
+          });
+        }
+
+        const clearHistBtn = document.getElementById('clearHistoryBtn');
+        if (clearHistBtn) {
+          clearHistBtn.addEventListener('click', () => {
+            prog.actionHistory = [];
+            scheduleSave();
+            renderView();
+            showToast('История очищена');
           });
         }
       }
@@ -2796,10 +3031,10 @@
         const starsSel = document.getElementById('newCarStars');
         if (presetSel) {
           presetSel.addEventListener('change', () => {
-            const daysSel = document.getElementById('newCarDays');
-            if (daysSel) {
-              if (presetSel.value === 'street_5d') daysSel.value = '5';
-              if (presetSel.value === 'sport_7d') daysSel.value = '7';
+            const daysInput = document.getElementById('newCarDays');
+            if (daysInput) {
+              if (presetSel.value === 'street_5d') daysInput.value = '5';
+              if (presetSel.value === 'sport_7d') daysInput.value = '7';
             }
             renderNewCarModalRequirements(presetSel.value);
           });
@@ -2815,14 +3050,14 @@
           addCarForm.addEventListener('submit', (e) => {
             e.preventDefault();
             const nameInput = document.getElementById('newCarName');
-            const daysSel = document.getElementById('newCarDays');
+            const daysInput = document.getElementById('newCarDays');
             const starSel = document.getElementById('newCarStars');
             const prSel = document.getElementById('newCarPreset');
 
             const carName = (nameInput ? nameInput.value : '').trim();
             if (!carName) return;
 
-            const days = Number(daysSel ? daysSel.value : 7) === 5 ? 5 : 7;
+            const days = normalizeDaysCount(daysInput ? daysInput.value : 7, 7);
             const targetStars = Number(starSel ? starSel.value : 4) || 4;
             const presetKey = prSel ? prSel.value : 'sport_7d';
 
@@ -2842,14 +3077,15 @@
               .replace(/^_+|_+$/g, '') || 'custom_car';
             const newId = `${slug}_${Date.now().toString(36)}`;
 
+            const subEvents = buildDefaultSubEventsForCar(days);
             const newCar = {
               id: newId,
               name: carName,
               days,
               targetStars,
               requirementsByStars: reqsByStars,
-              dailySubEvents: buildDefaultSubEventsForCar(days),
-              dailyFixedDrops: {},
+              dailySubEvents: subEvents,
+              dailyFixedDrops: computeFixedDropsFromSubEvents(days, subEvents, {}),
               upgradeStages: createDefaultUpgradeStages(days),
               adminTelegramId: isCurrentUserAdmin() ? TELEGRAM_USER_ID : null
             };
@@ -2858,12 +3094,17 @@
             state.selectedCarId = newId;
             state.progressByCar[newId] = createEmptyCarProgress(newCar);
             markCarEdited(newId);
+            // Личный прогресс синхронизируем сразу, а общий шаблон публикуется только после одобрения.
+            CloudStorage.syncDebounced(state, { progressCarId: newId });
 
             if (nameInput) nameInput.value = '';
             closeAddCarModal();
             scheduleSave();
             renderView();
-            showToast(`Добавлена машина: ${carName}`);
+            showToast(`Машина «${carName}» добавлена. Отправляем на проверку...`);
+            CloudStorage.submitNewCarSuggestion(newCar)
+              .then(() => showToast(`«${carName}» отправлена администратору на проверку`))
+              .catch((err) => showToast(err.message || 'Машина сохранена у вас, но заявку отправить не удалось'));
           });
         }
       }
