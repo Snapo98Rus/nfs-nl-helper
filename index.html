@@ -1159,6 +1159,9 @@
         async function submitNewCarSuggestion(car) {
           if (!isConfigured()) throw new Error('Облачное хранилище не настроено');
           if (!car || !car.id || !car.name) throw new Error('Не хватает данных новой машины');
+          if (!/^\d+$/.test(String(TELEGRAM_USER_ID || ''))) {
+            throw new Error('Не удалось определить числовой Telegram ID. Открой приложение через кнопку бота в Telegram и повтори отправку. Машина сохранена только в твоём личном списке.');
+          }
           const safeDays = normalizeDaysCount(car.days, 7);
           const stages = normalizeUpgradeStagesList(car.upgradeStages, safeDays);
           const template = {
@@ -3104,7 +3107,22 @@
             showToast(`Машина «${carName}» добавлена. Отправляем на проверку...`);
             CloudStorage.submitNewCarSuggestion(newCar)
               .then(() => showToast(`«${carName}» отправлена администратору на проверку`))
-              .catch((err) => showToast(err.message || 'Машина сохранена у вас, но заявку отправить не удалось'));
+              .catch((err) => {
+                const message = err && err.message
+                  ? err.message
+                  : 'Неизвестная ошибка отправки заявки';
+                const diagnostic = `Машина «${carName}» сохранена в личном списке, но заявка не отправлена.\n\nПричина: ${message}`;
+                showToast('Заявка не отправлена — подробности на экране');
+                try {
+                  if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.showAlert === 'function') {
+                    window.Telegram.WebApp.showAlert(diagnostic);
+                  } else {
+                    window.alert(diagnostic);
+                  }
+                } catch (_) {
+                  window.alert(diagnostic);
+                }
+              });
           });
         }
       }
