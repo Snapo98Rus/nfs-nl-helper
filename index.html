@@ -263,7 +263,7 @@
       // =========================================================================
       // 0. НАСТРОЙКА АДМИНИСТРАТОРА (ВПИШИ СВОЙ TELEGRAM USER ID)
       // =========================================================================
-      const ADMIN_TELEGRAM_ID = '697614248';
+      const ADMIN_TELEGRAM_ID = 'YOUR_TELEGRAM_ID';
 
       // =========================================================================
       // 1. СПРАВОЧНИК УЗЛОВ И 18 ДЕТАЛЕЙ (6 УЗЛОВ × 3 УРОВНЯ)
@@ -1882,14 +1882,8 @@
           } catch (_) {}
         }
 
-        const strippedText = trimmed
-          .replace(/<[^>]+>/g, '
-')
-          .replace(/&nbsp;/gi, ' ');
-
-        const lines = strippedText.split(/
-?
-/).map((l) => l.trim()).filter(Boolean);
+        const strippedText = trimmed.replace(/<[^>]+>/g, '\n').replace(/&nbsp;/gi, ' ');
+        const lines = strippedText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
         const days = currentCar.days || 5;
         const dailySubEvents = JSON.parse(JSON.stringify(getCarDailySubEvents(currentCar)));
         const requirements = emptyPartMap(0);
@@ -2890,77 +2884,82 @@
               '',
               '🔧 Этапы апов:',
               ...stageLines
-            ].join('
-');
+            ].join('\n');
 
             copyTextSafe(text, 'Гайд и этапы апов скопированы');
           });
         }
-
-        const clearHistBtn = document.getElementById('clearHistoryBtn');
-        if (clearHistBtn) {
-          clearHistBtn.addEventListener('click', () => {
-            prog.actionHistory = [];
-            scheduleSave();
-            renderView();
-            showToast('История очищена');
-          });
-        }
       }
 
+      // =========================================================================
+      // 12. ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ (КОПИРОВАНИЕ, МОДАЛКА НОВОЙ МАШИНЫ, ИНИЦИАЛИЗАЦИЯ)
+      // =========================================================================
       function copyTextSafe(text, successMsg) {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        try {
-          document.execCommand('copy');
-          showToast(successMsg);
-        } catch (_) {
-          showToast('Не удалось скопировать текст');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text)
+            .then(() => showToast(successMsg || 'Скопировано'))
+            .catch(() => fallbackCopy(text, successMsg));
+        } else {
+          fallbackCopy(text, successMsg);
         }
-        document.body.removeChild(ta);
       }
 
-      // =========================================================================
-      // 12. МОДАЛЬНОЕ ОКНО ДОБАВЛЕНИЯ МАШИНЫ И ГЛОБАЛЬНЫЕ СОБЫТИЯ
-      // =========================================================================
-      function populateNewCarRequirementsEditor(preset) {
-        const grid = document.getElementById('newCarRequirementsGrid');
-        const starsSel = document.getElementById('newCarStars');
-        if (!grid) return;
-        const sk = starsSel ? String(starsSel.value || '4') : '4';
-        const presetReqs = buildPresetRequirements(preset)[sk] || emptyPartMap(0);
+      function fallbackCopy(text, successMsg) {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.left = '-9999px';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          showToast(successMsg || 'Скопировано');
+        } catch (_) {
+          showToast('Не удалось скопировать автоматически');
+        }
+      }
 
-        grid.innerHTML = PARTS_CATALOG.map((p) => `
-          <label class="bg-tg-card border border-tg-border rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs">
-            <span class="truncate text-slate-200">${escapeHtml(p.name)}</span>
+      function renderNewCarModalRequirements(presetKey) {
+        const grid = document.getElementById('newCarRequirementsGrid');
+        if (!grid) return;
+        const presetReqs = buildPresetRequirements(presetKey || 'sport_7d');
+        const starsSel = document.getElementById('newCarStars');
+        const starKey = starsSel ? String(starsSel.value || '4') : '4';
+        const baseMap = presetReqs[starKey] || emptyPartMap(0);
+
+        grid.innerHTML = PARTS_CATALOG.map((part) => `
+          <label class="flex items-center justify-between gap-2 bg-tg-card border border-tg-border rounded-xl px-2.5 py-1.5 text-xs">
+            <span class="truncate text-slate-200">${escapeHtml(part.name)}</span>
             <input
               type="number"
               min="0"
               max="30"
-              data-new-req-part="${p.id}"
-              value="${presetReqs[p.id] || 0}"
+              data-new-req-part="${part.id}"
+              value="${Number(baseMap[part.id] || 0)}"
               class="w-12 bg-tg-bg border border-tg-border rounded-lg px-1.5 py-1 text-center text-xs font-extrabold text-tg-accent focus:outline-none focus:border-tg-accent"
             />
           </label>
         `).join('');
       }
 
-      function setupGlobalListeners() {
-        const roleBtn = document.getElementById('roleModeBtn');
-        if (roleBtn) {
-          roleBtn.addEventListener('click', () => {
-            if (!isCurrentUserAdmin()) return;
-            state.roleMode = state.roleMode === 'admin' ? 'player' : 'admin';
-            scheduleSave();
-            renderView();
-            showToast(state.roleMode === 'admin' ? 'Режим: 🛠 Админ (прямая запись в эталон)' : 'Режим: 🎮 Игрок (правки через модерацию)');
-          });
-        }
+      function openAddCarModal() {
+        const modal = document.getElementById('addCarModal');
+        if (!modal) return;
+        const presetSel = document.getElementById('newCarPreset');
+        renderNewCarModalRequirements(presetSel ? presetSel.value : 'sport_7d');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
 
+      function closeAddCarModal() {
+        const modal = document.getElementById('addCarModal');
+        if (!modal) return;
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+
+      function setupGlobalListeners() {
         const carSelect = document.getElementById('carSelect');
         if (carSelect) {
           carSelect.addEventListener('change', () => {
@@ -2971,82 +2970,93 @@
           });
         }
 
+        const roleBtn = document.getElementById('roleModeBtn');
+        if (roleBtn) {
+          roleBtn.addEventListener('click', () => {
+            if (!isCurrentUserAdmin()) return;
+            state.roleMode = state.roleMode === 'admin' ? 'player' : 'admin';
+            scheduleSave();
+            renderView();
+            showToast(state.roleMode === 'admin' ? 'Режим администратора шаблонов' : 'Режим игрока');
+          });
+        }
+
         document.querySelectorAll('.nav-tab-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
             const tab = btn.getAttribute('data-tab');
+            if (!tab) return;
             if (tab === 'admin' && !isCurrentUserAdmin()) return;
-            if (tab) {
-              state.activeTab = tab;
-              scheduleSave();
-              renderView();
-              if (tab === 'admin') {
-                refreshAdminQueue(true);
-              }
+            state.activeTab = tab;
+            scheduleSave();
+            renderView();
+            if (tab === 'admin') {
+              refreshAdminQueue(true);
             }
           });
         });
 
-        const modal = document.getElementById('addCarModal');
         const openModalBtn = document.getElementById('openAddCarModalBtn');
+        if (openModalBtn) openModalBtn.addEventListener('click', openAddCarModal);
+
         const closeModalBtn = document.getElementById('closeAddCarModalBtn');
+        if (closeModalBtn) closeModalBtn.addEventListener('click', closeAddCarModal);
+
         const cancelModalBtn = document.getElementById('cancelAddCarBtn');
-        const presetSelect = document.getElementById('newCarPreset');
-        const starsSelect = document.getElementById('newCarStars');
+        if (cancelModalBtn) cancelModalBtn.addEventListener('click', closeAddCarModal);
+
+        const presetSel = document.getElementById('newCarPreset');
+        const starsSel = document.getElementById('newCarStars');
+        if (presetSel) {
+          presetSel.addEventListener('change', () => {
+            const daysSel = document.getElementById('newCarDays');
+            if (daysSel) {
+              if (presetSel.value === 'street_5d') daysSel.value = '5';
+              if (presetSel.value === 'sport_7d') daysSel.value = '7';
+            }
+            renderNewCarModalRequirements(presetSel.value);
+          });
+        }
+        if (starsSel) {
+          starsSel.addEventListener('change', () => {
+            renderNewCarModalRequirements(presetSel ? presetSel.value : 'sport_7d');
+          });
+        }
+
         const addCarForm = document.getElementById('addCarForm');
-
-        function openModal() {
-          if (!modal) return;
-          populateNewCarRequirementsEditor(presetSelect ? presetSelect.value : 'sport_7d');
-          modal.classList.remove('hidden');
-          modal.classList.add('flex');
-        }
-
-        function closeModal() {
-          if (!modal) return;
-          modal.classList.add('hidden');
-          modal.classList.remove('flex');
-        }
-
-        if (openModalBtn) openModalBtn.addEventListener('click', openModal);
-        if (closeModalBtn) closeModalBtn.addEventListener('click', closeModal);
-        if (cancelModalBtn) cancelModalBtn.addEventListener('click', closeModal);
-
-        if (presetSelect) {
-          presetSelect.addEventListener('change', () => {
-            populateNewCarRequirementsEditor(presetSelect.value);
-          });
-        }
-        if (starsSelect) {
-          starsSelect.addEventListener('change', () => {
-            populateNewCarRequirementsEditor(presetSelect ? presetSelect.value : 'sport_7d');
-          });
-        }
-
         if (addCarForm) {
           addCarForm.addEventListener('submit', (e) => {
             e.preventDefault();
             const nameInput = document.getElementById('newCarName');
-            const daysInput = document.getElementById('newCarDays');
-            const name = nameInput ? nameInput.value.trim() : '';
-            if (!name) return;
+            const daysSel = document.getElementById('newCarDays');
+            const starSel = document.getElementById('newCarStars');
+            const prSel = document.getElementById('newCarPreset');
 
-            const days = Number(daysInput ? daysInput.value : 7) || 7;
-            const targetStars = Number(starsSelect ? starsSelect.value : 4) || 4;
-            const preset = presetSelect ? presetSelect.value : 'sport_7d';
-            const reqsByStars = buildPresetRequirements(preset);
-            const baseStarMap = clonePartMap(reqsByStars[String(targetStars)] || {}, 0);
+            const carName = (nameInput ? nameInput.value : '').trim();
+            if (!carName) return;
 
-            const customStarMap = emptyPartMap(0);
+            const days = Number(daysSel ? daysSel.value : 7) === 5 ? 5 : 7;
+            const targetStars = Number(starSel ? starSel.value : 4) || 4;
+            const presetKey = prSel ? prSel.value : 'sport_7d';
+
+            const reqsByStars = buildPresetRequirements(presetKey);
+            const customStarMap = clonePartMap(reqsByStars[String(targetStars)], 0);
             document.querySelectorAll('[data-new-req-part]').forEach((inp) => {
               const pId = inp.getAttribute('data-new-req-part');
-              customStarMap[pId] = Math.max(0, Number(inp.value) || 0);
+              if (pId) {
+                customStarMap[pId] = Math.max(0, Number(inp.value) || 0);
+              }
             });
             reqsByStars[String(targetStars)] = customStarMap;
 
-            const newId = `car_${Date.now()}`;
+            const slug = carName
+              .toLowerCase()
+              .replace(/[^a-z0-9а-яё]+/gi, '_')
+              .replace(/^_+|_+$/g, '') || 'custom_car';
+            const newId = `${slug}_${Date.now().toString(36)}`;
+
             const newCar = {
               id: newId,
-              name,
+              name: carName,
               days,
               targetStars,
               requirementsByStars: reqsByStars,
@@ -3056,46 +3066,20 @@
               adminTelegramId: isCurrentUserAdmin() ? TELEGRAM_USER_ID : null
             };
 
-            state.cars.push(newCar);
-            state.progressByCar[newId] = createEmptyCarProgress(newCar);
+            state.cars.unshift(newCar);
             state.selectedCarId = newId;
+            state.progressByCar[newId] = createEmptyCarProgress(newCar);
             markCarEdited(newId);
 
-            // Если создано на базе существующей машины с тем же именем и изменены нормы — отправим в модерацию
-            const existingSameCar = state.cars.find(
-              (c) => c.id !== newId && c.name.trim().toLowerCase() === name.toLowerCase()
-            );
-            if (existingSameCar) {
-              const sk = String(targetStars);
-              const existingReqs = (existingSameCar.requirementsByStars && existingSameCar.requirementsByStars[sk]) || baseStarMap;
-              for (const part of PARTS_CATALOG) {
-                const prevQty = Number(existingReqs[part.id] || 0);
-                const nextQty = Number(customStarMap[part.id] || 0);
-                if (prevQty !== nextQty) {
-                  queuePlayerSuggestion({
-                    carId: existingSameCar.id,
-                    fieldType: 'requirement',
-                    path: `requirements_by_stars.${sk}.${part.id}`,
-                    oldValue: prevQty,
-                    newValue: nextQty,
-                    label: `${part.name} (${sk}★)`
-                  });
-                }
-              }
-            }
-
             if (nameInput) nameInput.value = '';
-            closeModal();
+            closeAddCarModal();
             scheduleSave();
             renderView();
-            showToast(`Машина «${name}» добавлена`);
+            showToast(`Добавлена машина: ${carName}`);
           });
         }
       }
 
-      // =========================================================================
-      // 13. ИНИЦИАЛИЗАЦИЯ TELEGRAM WEBAPP И ЗАПУСК
-      // =========================================================================
       window.addEventListener('DOMContentLoaded', () => {
         try {
           if (window.Telegram && window.Telegram.WebApp) {
@@ -3107,12 +3091,14 @@
         setupGlobalListeners();
         renderView();
 
-        CloudStorage.initAndSync(state, () => {
-          renderView();
-        });
-
         if (isCurrentUserAdmin()) {
-          refreshAdminQueue(true);
+          refreshAdminQueue(false);
+        }
+
+        if (typeof CloudStorage !== 'undefined') {
+          CloudStorage.initAndSync(state, () => {
+            renderView();
+          });
         }
       });
     })();
