@@ -3,7 +3,6 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <title>NFS No Limits — Помощник событий</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -118,7 +117,6 @@
 
     <!-- Быстрое переключение редактируемых кампаний -->
     <div id="editedCampaignsBar" class="max-w-3xl mx-auto px-3 pb-2"></div>
-    <div id="carModerationBar" class="max-w-3xl mx-auto px-3 pb-2"></div>
 
     <!-- Навигация по разделам -->
     <nav class="max-w-3xl mx-auto px-3 pb-2.5">
@@ -217,25 +215,24 @@
           </div>
         </div>
 
-        <div>
-          <label class="block text-xs font-semibold text-tg-muted mb-1">Базовый шаблон (из гайда)</label>
-          <select
-            id="newCarPreset"
-            class="w-full bg-tg-bg border border-tg-border rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-tg-accent"
-          >
-            <option value="street_5d">Стрит / Классика (5 дней, по типу Nissan 180SX)</option>
-            <option value="sport_7d" selected>Спорт / Супер / Гипер (7 дней, стандартный гайд)</option>
-            <option value="empty">Пустой шаблон (заполнить нормы вручную)</option>
-          </select>
-        </div>
-
-        <div class="bg-tg-bg/80 border border-tg-border rounded-2xl p-3 space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-bold text-white">Необходимые детали (по гайду)</span>
-            <span class="text-[11px] text-tg-muted">18 позиций (6 узлов × 3)</span>
+        <section class="bg-tg-bg/80 border border-tg-border rounded-2xl p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div><div class="text-xs font-bold text-white">Гайд события</div><div class="text-[10px] text-tg-muted">Укажи число событий и выпадение материала в каждом событии</div></div>
+            <button id="buildNewCarGuideBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-tg-accent text-slate-950 text-xs font-bold">Сформировать дни</button>
           </div>
-          <div id="newCarRequirementsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-52 overflow-y-auto pr-1"></div>
-        </div>
+          <div id="newCarGuideEditor" class="space-y-3"></div>
+        </section>
+
+        <section class="bg-tg-bg/80 border border-tg-border rounded-2xl p-3 space-y-2">
+          <div class="text-xs font-bold text-white">Нормы фарма по гайду</div>
+          <div class="text-[10px] text-tg-muted">18 материалов. Это цель фарма/покупки, фиксированные награды из событий её не уменьшают.</div>
+          <div id="newCarRequirementsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-64 overflow-y-auto pr-1"></div>
+        </section>
+
+        <section class="bg-tg-bg/80 border border-tg-border rounded-2xl p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2"><div><div class="text-xs font-bold text-white">Нормы апгрейдов</div><div class="text-[10px] text-tg-muted">Для каждого апа отдельно: сегмент, компонент, переделочник</div></div><button id="addNewCarStageBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-tg-bg border border-tg-border text-xs font-bold text-amber-300">+ Ап</button></div>
+          <div id="newCarStagesEditor" class="space-y-2"></div>
+        </section>
 
         <div class="pt-1 flex items-center justify-end gap-2">
           <button
@@ -402,7 +399,12 @@
           label: String((st && st.label) || `Ап ${idx + 1}`),
           starLabel: String((st && st.starLabel) || getDefaultStarLabelForStage(idx, total)),
           note: String((st && st.note) || `Этап ${idx + 1}`),
-          parts: clonePartMap(st && st.parts, 0)
+          parts: clonePartMap(st && st.parts, 0),
+          materialCounts: {
+            segment: Math.max(0, Number(st && st.materialCounts && st.materialCounts.segment) || 0),
+            component: Math.max(0, Number(st && st.materialCounts && st.materialCounts.component) || 0),
+            conversion: Math.max(0, Number(st && st.materialCounts && st.materialCounts.conversion) || 0)
+          }
         }));
       }
 
@@ -682,12 +684,8 @@
               ? c.dailySubEvents
               : buildDefaultSubEventsForCar(safeDays);
             const stages = normalizeUpgradeStagesList(c.upgradeStages, safeDays);
-            const knownBundledIds = fallbackCars.map((item) => String(item.id));
-            const legacyPersonal = !knownBundledIds.includes(String(c.id)) && /_[a-z0-9]{6,}$/i.test(String(c.id));
             return {
               ...c,
-              isPersonal: c.isPersonal === true || legacyPersonal,
-              moderationStatus: c.moderationStatus || (legacyPersonal ? 'draft' : null),
               days: safeDays,
               dailySubEvents: subEvs,
               dailyFixedDrops: computeFixedDropsFromSubEvents(safeDays, subEvs, c.dailyFixedDrops || {}),
@@ -981,21 +979,13 @@
             const tpl = templatesById.get(localCar.id);
             if (!tpl) return localCar;
             const progRow = progressByCarId.get(localCar.id);
-            return {
-              ...applyOverridesToCar(tpl, progRow && progRow.custom_overrides),
-              isPersonal: false,
-              moderationStatus: 'approved'
-            };
+            return applyOverridesToCar(tpl, progRow && progRow.custom_overrides);
           });
 
           for (const [tplId, tpl] of templatesById.entries()) {
             if (!nextCars.some((c) => c.id === tplId)) {
               const progRow = progressByCarId.get(tplId);
-              nextCars.push({
-                ...applyOverridesToCar(tpl, progRow && progRow.custom_overrides),
-                isPersonal: false,
-                moderationStatus: 'approved'
-              });
+              nextCars.push(applyOverridesToCar(tpl, progRow && progRow.custom_overrides));
             }
           }
 
@@ -1105,7 +1095,6 @@
             updateBadge('Синхронизация...', 'sync');
             const cloudPayload = await fetchCloudData(TELEGRAM_USER_ID);
             mergeCloudIntoState(appState, cloudPayload);
-            await refreshCarModerationStatuses(appState);
             try {
               localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
             } catch (_) {}
@@ -1135,6 +1124,27 @@
           syncTimer = setTimeout(() => {
             flushOutbox(appState);
           }, 600);
+        }
+
+        async function submitNewCarSuggestion(car) {
+          if (!isConfigured()) throw new Error('Облачное хранилище не настроено');
+          if (!/^\d+$/.test(String(TELEGRAM_USER_ID || ''))) throw new Error('Не определён Telegram ID. Открой приложение через Telegram.');
+          const template = {
+            id: String(car.id), name: String(car.name), days: normalizeDaysCount(car.days, 7),
+            target_stars: Number(car.targetStars || 4),
+            requirements_by_stars: car.requirementsByStars || { '3': {}, '4': {}, '5': {} },
+            daily_sub_events: car.dailySubEvents || {}, upgrade_stages: car.upgradeStages || []
+          };
+          const body = {
+            car_id: null, author_tg_id: String(TELEGRAM_USER_ID),
+            author_name: String(CURRENT_USER.name || `ID ${TELEGRAM_USER_ID}`),
+            field_type: 'new_car', diff_payload: { kind: 'new_car', car: template }, status: 'pending'
+          };
+          const res = await fetch(`${SUPABASE_URL}/rest/v1/template_suggestions`, {
+            method: 'POST', headers: buildHeaders(TELEGRAM_USER_ID, { Prefer: 'return=representation' }), body: JSON.stringify(body)
+          });
+          if (!res.ok) { const txt = await res.text().catch(() => ''); throw new Error(`Ошибка отправки машины (${res.status}): ${txt}`); }
+          const rows = await res.json().catch(() => []); return Array.isArray(rows) ? rows[0] : rows;
         }
 
         async function submitTemplateSuggestion({ carId, fieldType, path, oldValue, newValue, label }) {
@@ -1170,87 +1180,6 @@
           return Array.isArray(rows) ? rows[0] : rows;
         }
 
-        async function submitNewCarSuggestion(car) {
-          if (!isConfigured()) throw new Error('Облачное хранилище не настроено');
-          if (!car || !car.id || !car.name) throw new Error('Не хватает данных машины');
-          if (!/^\d+$/.test(String(TELEGRAM_USER_ID || ''))) {
-            throw new Error('Не удалось определить числовой Telegram ID. Открой приложение через кнопку бота в Telegram.');
-          }
-
-          const query = `${SUPABASE_URL}/rest/v1/template_suggestions?select=id,status&car_id=eq.${encodeURIComponent(String(car.id))}&author_tg_id=eq.${encodeURIComponent(String(TELEGRAM_USER_ID))}&status=eq.pending&field_type=eq.new_car`;
-          const existingRes = await fetch(query, { headers: buildHeaders(TELEGRAM_USER_ID) });
-          if (!existingRes.ok) {
-            const txt = await existingRes.text().catch(() => '');
-            throw new Error(`Не удалось проверить существующую заявку (${existingRes.status}): ${txt}`);
-          }
-          const existing = await existingRes.json().catch(() => []);
-          if (Array.isArray(existing) && existing.length) return existing[0];
-
-          const safeDays = normalizeDaysCount(car.days, 7);
-          const stages = normalizeUpgradeStagesList(car.upgradeStages, safeDays);
-          const template = {
-            id: String(car.id),
-            name: String(car.name),
-            days: safeDays,
-            target_stars: Number(car.targetStars || 4),
-            requirements_by_stars: car.requirementsByStars || { '3': {}, '4': {}, '5': {} },
-            daily_sub_events: car.dailySubEvents || {},
-            upgrade_stages: stages
-          };
-          const body = {
-            car_id: String(car.id),
-            author_tg_id: String(TELEGRAM_USER_ID),
-            author_name: String(CURRENT_USER.name || `ID ${TELEGRAM_USER_ID}`),
-            field_type: 'new_car',
-            diff_payload: { kind: 'new_car', car: template },
-            status: 'pending'
-          };
-          const res = await fetch(`${SUPABASE_URL}/rest/v1/template_suggestions`, {
-            method: 'POST',
-            headers: buildHeaders(TELEGRAM_USER_ID, { Prefer: 'return=representation' }),
-            body: JSON.stringify(body)
-          });
-          if (!res.ok) {
-            const txt = await res.text().catch(() => '');
-            throw new Error(`Не удалось отправить машину на модерацию (${res.status}): ${txt}`);
-          }
-          const rows = await res.json().catch(() => []);
-          return Array.isArray(rows) ? rows[0] : rows;
-        }
-
-        async function removePendingCarSuggestion(carId) {
-          const url = `${SUPABASE_URL}/rest/v1/template_suggestions?car_id=eq.${encodeURIComponent(String(carId))}&author_tg_id=eq.${encodeURIComponent(String(TELEGRAM_USER_ID))}&field_type=eq.new_car&status=eq.pending`;
-          const res = await fetch(url, {
-            method: 'DELETE',
-            headers: buildHeaders(TELEGRAM_USER_ID, { Prefer: 'return=minimal' })
-          });
-          if (!res.ok) {
-            const txt = await res.text().catch(() => '');
-            throw new Error(`Не удалось отменить заявку перед удалением (${res.status}): ${txt}`);
-          }
-        }
-
-        async function refreshCarModerationStatuses(appState) {
-          if (!isConfigured() || !/^\d+$/.test(String(TELEGRAM_USER_ID || ''))) return;
-          const url = `${SUPABASE_URL}/rest/v1/template_suggestions?select=car_id,status,created_at&author_tg_id=eq.${encodeURIComponent(String(TELEGRAM_USER_ID))}&field_type=eq.new_car&order=created_at.desc`;
-          try {
-            const res = await fetch(url, { headers: buildHeaders(TELEGRAM_USER_ID) });
-            if (!res.ok) return;
-            const rows = await res.json().catch(() => []);
-            const latestByCar = new Map();
-            for (const row of Array.isArray(rows) ? rows : []) {
-              if (!latestByCar.has(String(row.car_id))) latestByCar.set(String(row.car_id), row);
-            }
-            for (const car of appState.cars || []) {
-              if (car.isPersonal !== true) continue;
-              const row = latestByCar.get(String(car.id));
-              if (row && ['pending', 'rejected', 'approved'].includes(String(row.status))) {
-                car.moderationStatus = String(row.status);
-              }
-            }
-          } catch (_) {}
-        }
-
         if (typeof window !== 'undefined') {
           window.addEventListener('online', () => {
             if (typeof state !== 'undefined') {
@@ -1265,9 +1194,7 @@
           syncDebounced,
           flushOutbox,
           submitTemplateSuggestion,
-          submitNewCarSuggestion,
-          removePendingCarSuggestion,
-          refreshCarModerationStatuses
+          submitNewCarSuggestion
         };
       })();
 
@@ -1486,73 +1413,6 @@
           carSelect.innerHTML = state.cars
             .map((c) => `<option value="${escapeHtml(c.id)}" ${c.id === state.selectedCarId ? 'selected' : ''}>${escapeHtml(c.name)} (${c.days}д)</option>`)
             .join('');
-        }
-
-        const moderationBar = document.getElementById('carModerationBar');
-        if (moderationBar) {
-          const selectedCar = state.cars.find((c) => String(c.id) === String(state.selectedCarId));
-          if (!selectedCar) {
-            moderationBar.innerHTML = '';
-          } else {
-            const isPersonal = selectedCar.isPersonal === true;
-            const status = selectedCar.moderationStatus || (isPersonal ? 'draft' : 'approved');
-            const statusInfo = status === 'pending'
-              ? ['На модерации', 'bg-amber-500/15 text-amber-200 border-amber-400/30']
-              : status === 'rejected'
-                ? ['Отклонена', 'bg-rose-500/15 text-rose-200 border-rose-400/30']
-                : isPersonal
-                  ? ['Личная · не шаблон', 'bg-slate-500/15 text-slate-200 border-slate-400/30']
-                  : ['Общий шаблон', 'bg-emerald-500/15 text-emerald-200 border-emerald-400/30'];
-            moderationBar.innerHTML = `
-              <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-tg-card border border-tg-border px-3 py-2">
-                <span class="text-[11px] font-bold rounded-lg border px-2 py-1 ${statusInfo[1]}">${statusInfo[0]}</span>
-                <div class="flex items-center gap-1.5">
-                  ${isPersonal && status !== 'pending' ? `<button id="submitCarModerationBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-sky-500/15 border border-sky-400/30 text-sky-200 text-[11px] font-bold">${status === 'rejected' ? 'Отправить повторно' : 'На модерацию'}</button>` : ''}
-                  ${isPersonal ? '<button id="deletePersonalCarBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-400/25 text-rose-200 text-[11px] font-bold">Удалить</button>' : ''}
-                </div>
-              </div>`;
-            const submitBtn = document.getElementById('submitCarModerationBtn');
-            if (submitBtn) submitBtn.addEventListener('click', async () => {
-              submitBtn.disabled = true;
-              submitBtn.textContent = 'Отправка...';
-              try {
-                await CloudStorage.submitNewCarSuggestion(selectedCar);
-                selectedCar.moderationStatus = 'pending';
-                scheduleSave();
-                renderView();
-                showToast('Заявка отправлена на модерацию');
-              } catch (err) {
-                submitBtn.disabled = false;
-                submitBtn.textContent = 'Повторить отправку';
-                window.alert(err.message || 'Не удалось отправить заявку');
-              }
-            });
-            const deleteBtn = document.getElementById('deletePersonalCarBtn');
-            if (deleteBtn) deleteBtn.addEventListener('click', async () => {
-              if (!window.confirm(`Удалить личную машину «${selectedCar.name}» и её прогресс?`)) return;
-              deleteBtn.disabled = true;
-              try {
-                if (selectedCar.moderationStatus === 'pending') {
-                  await CloudStorage.removePendingCarSuggestion(selectedCar.id);
-                }
-                state.cars = state.cars.filter((c) => String(c.id) !== String(selectedCar.id));
-                delete state.progressByCar[selectedCar.id];
-                state.editedCarIds = (state.editedCarIds || []).filter((id) => String(id) !== String(selectedCar.id));
-                if (!state.cars.length) {
-                  const fallback = createInitialCars()[0];
-                  state.cars = [fallback];
-                  state.progressByCar[fallback.id] = createEmptyCarProgress(fallback);
-                }
-                state.selectedCarId = state.cars[0].id;
-                scheduleSave();
-                renderView();
-                showToast('Личная машина удалена');
-              } catch (err) {
-                deleteBtn.disabled = false;
-                window.alert(err.message || 'Не удалось удалить машину');
-              }
-            });
-          }
         }
 
         const campaignsBar = document.getElementById('editedCampaignsBar');
@@ -3087,43 +2947,59 @@
         }
       }
 
-      function renderNewCarModalRequirements(presetKey) {
+      function renderNewCarModalRequirements() {
         const grid = document.getElementById('newCarRequirementsGrid');
         if (!grid) return;
-        const presetReqs = buildPresetRequirements(presetKey || 'sport_7d');
-        const starsSel = document.getElementById('newCarStars');
-        const starKey = starsSel ? String(starsSel.value || '4') : '4';
-        const baseMap = presetReqs[starKey] || emptyPartMap(0);
-
+        const blank = emptyPartMap(0);
         grid.innerHTML = PARTS_CATALOG.map((part) => `
           <label class="flex items-center justify-between gap-2 bg-tg-card border border-tg-border rounded-xl px-2.5 py-1.5 text-xs">
             <span class="truncate text-slate-200">${escapeHtml(part.name)}</span>
-            <input
-              type="number"
-              min="0"
-              max="30"
-              data-new-req-part="${part.id}"
-              value="${Number(baseMap[part.id] || 0)}"
-              class="w-12 bg-tg-bg border border-tg-border rounded-lg px-1.5 py-1 text-center text-xs font-extrabold text-tg-accent focus:outline-none focus:border-tg-accent"
-            />
-          </label>
-        `).join('');
+            <input type="number" min="0" max="999" data-new-req-part="${part.id}" value="${blank[part.id] || 0}" class="w-16 bg-tg-bg border border-tg-border rounded-lg px-1.5 py-1 text-center text-xs font-extrabold text-tg-accent" />
+          </label>`).join('');
+      }
+
+      function renderNewCarGuideEditor() {
+        const host = document.getElementById('newCarGuideEditor');
+        if (!host) return;
+        const days = normalizeDaysCount(document.getElementById('newCarDays')?.value || 7, 7);
+        const counts = {};
+        host.innerHTML = Array.from({length: days}, (_, i) => {
+          const day = i + 1;
+          const count = Number((DEFAULT_EVENT_COUNTS_BY_DAYS[days] || DEFAULT_EVENT_COUNTS_BY_DAYS[7])[day] || 8);
+          counts[day] = count;
+          return `<div class="rounded-xl border border-tg-border bg-tg-card p-2 space-y-2"><div class="flex items-center justify-between"><b class="text-xs text-white">День ${day}</b><label class="text-[10px] text-tg-muted">Событий <input type="number" min="1" max="40" value="${count}" data-guide-count="${day}" class="w-14 ml-1 bg-tg-bg border border-tg-border rounded-md px-1 py-1 text-center text-white" /></label></div><div data-guide-events="${day}" class="space-y-1">${Array.from({length:count},(_,j)=>`<div class="grid grid-cols-[76px_1fr] gap-2 items-center"><span class="text-[10px] text-tg-muted">Событие ${j+1}</span><select data-guide-event="${day}:${j+1}" class="w-full bg-tg-bg border border-tg-border rounded-lg px-2 py-1.5 text-[11px] text-white"><option value="">Без фиксированной детали</option>${PARTS_CATALOG.map(p=>`<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('')}</select></div>`).join('')}</div></div>`;
+        }).join('');
+        host.querySelectorAll('[data-guide-count]').forEach(inp => inp.addEventListener('change', () => {
+          const day = inp.getAttribute('data-guide-count');
+          const wrap = host.querySelector(`[data-guide-events="${day}"]`);
+          const n = Math.max(1, Math.min(40, Number(inp.value) || 1)); inp.value = n;
+          const previous = Array.from(wrap.querySelectorAll('select')).map(x => x.value);
+          wrap.innerHTML = Array.from({length:n},(_,j)=>`<div class="grid grid-cols-[76px_1fr] gap-2 items-center"><span class="text-[10px] text-tg-muted">Событие ${j+1}</span><select data-guide-event="${day}:${j+1}" class="w-full bg-tg-bg border border-tg-border rounded-lg px-2 py-1.5 text-[11px] text-white"><option value="">Без фиксированной детали</option>${PARTS_CATALOG.map(p=>`<option value="${p.id}" ${previous[j]===p.id?'selected':''}>${escapeHtml(p.name)}</option>`).join('')}</select></div>`).join('');
+        }));
+      }
+
+      function renderNewCarStagesEditor() {
+        const host = document.getElementById('newCarStagesEditor');
+        if (!host) return;
+        const count = Math.max(1, Math.min(15, Number(host.dataset.count || 4)));
+        host.dataset.count = String(count);
+        host.innerHTML = Array.from({length:count},(_,i)=>`<div class="grid grid-cols-[1fr_1fr_1fr_1fr] gap-1.5 items-end rounded-xl bg-tg-card border border-tg-border p-2"><div class="col-span-4 text-xs font-bold text-white">Ап ${i+1}</div><label class="text-[9px] text-tg-muted">Сегмент<input data-stage-count="${i}:segment" type="number" min="0" value="0" class="w-full mt-1 bg-tg-bg border border-tg-border rounded-md p-1.5 text-center text-white" /></label><label class="text-[9px] text-tg-muted">Компонент<input data-stage-count="${i}:component" type="number" min="0" value="0" class="w-full mt-1 bg-tg-bg border border-tg-border rounded-md p-1.5 text-center text-white" /></label><label class="text-[9px] text-tg-muted">Переделочник<input data-stage-count="${i}:conversion" type="number" min="0" value="0" class="w-full mt-1 bg-tg-bg border border-tg-border rounded-md p-1.5 text-center text-white" /></label><label class="text-[9px] text-tg-muted">Звёзды<input data-stage-stars="${i}" type="text" value="${'*'.repeat(Math.min(5,Math.max(1,Math.round((i+1)*5/count))))}" class="w-full mt-1 bg-tg-bg border border-tg-border rounded-md p-1.5 text-center text-white" /></label></div>`).join('');
       }
 
       function openAddCarModal() {
         const modal = document.getElementById('addCarModal');
         if (!modal) return;
-        const presetSel = document.getElementById('newCarPreset');
-        renderNewCarModalRequirements(presetSel ? presetSel.value : 'sport_7d');
-        modal.classList.remove('hidden');
-        modal.classList.add('flex');
+        renderNewCarModalRequirements();
+        const stages = document.getElementById('newCarStagesEditor'); if (stages) stages.dataset.count = '4';
+        renderNewCarStagesEditor();
+        renderNewCarGuideEditor();
+        modal.classList.remove('hidden'); modal.classList.add('flex');
       }
 
       function closeAddCarModal() {
         const modal = document.getElementById('addCarModal');
         if (!modal) return;
-        modal.classList.add('hidden');
-        modal.classList.remove('flex');
+        modal.classList.add('hidden'); modal.classList.remove('flex');
       }
 
       function setupGlobalListeners() {
@@ -3156,23 +3032,15 @@
         const cancelModalBtn = document.getElementById('cancelAddCarBtn');
         if (cancelModalBtn) cancelModalBtn.addEventListener('click', closeAddCarModal);
 
-        const presetSel = document.getElementById('newCarPreset');
-        const starsSel = document.getElementById('newCarStars');
-        if (presetSel) {
-          presetSel.addEventListener('change', () => {
-            const daysInput = document.getElementById('newCarDays');
-            if (daysInput) {
-              if (presetSel.value === 'street_5d') daysInput.value = '5';
-              if (presetSel.value === 'sport_7d') daysInput.value = '7';
-            }
-            renderNewCarModalRequirements(presetSel.value);
-          });
-        }
-        if (starsSel) {
-          starsSel.addEventListener('change', () => {
-            renderNewCarModalRequirements(presetSel ? presetSel.value : 'sport_7d');
-          });
-        }
+        const daysInputForGuide = document.getElementById('newCarDays');
+        if (daysInputForGuide) daysInputForGuide.addEventListener('change', renderNewCarGuideEditor);
+        const buildGuideBtn = document.getElementById('buildNewCarGuideBtn');
+        if (buildGuideBtn) buildGuideBtn.addEventListener('click', renderNewCarGuideEditor);
+        const addStageBtn = document.getElementById('addNewCarStageBtn');
+        if (addStageBtn) addStageBtn.addEventListener('click', () => {
+          const host = document.getElementById('newCarStagesEditor');
+          if (host) { host.dataset.count = String(Math.min(15, Number(host.dataset.count || 4) + 1)); renderNewCarStagesEditor(); }
+        });
 
         const addCarForm = document.getElementById('addCarForm');
         if (addCarForm) {
@@ -3181,16 +3049,12 @@
             const nameInput = document.getElementById('newCarName');
             const daysInput = document.getElementById('newCarDays');
             const starSel = document.getElementById('newCarStars');
-            const prSel = document.getElementById('newCarPreset');
-
             const carName = (nameInput ? nameInput.value : '').trim();
             if (!carName) return;
 
             const days = normalizeDaysCount(daysInput ? daysInput.value : 7, 7);
             const targetStars = Number(starSel ? starSel.value : 4) || 4;
-            const presetKey = prSel ? prSel.value : 'sport_7d';
-
-            const reqsByStars = buildPresetRequirements(presetKey);
+            const reqsByStars = { '3': emptyPartMap(0), '4': emptyPartMap(0), '5': emptyPartMap(0) };
             const customStarMap = clonePartMap(reqsByStars[String(targetStars)], 0);
             document.querySelectorAll('[data-new-req-part]').forEach((inp) => {
               const pId = inp.getAttribute('data-new-req-part');
@@ -3206,7 +3070,23 @@
               .replace(/^_+|_+$/g, '') || 'custom_car';
             const newId = `${slug}_${Date.now().toString(36)}`;
 
-            const subEvents = buildDefaultSubEventsForCar(days);
+            const subEvents = {};
+            for (let d = 1; d <= days; d++) {
+              const eventInputs = Array.from(document.querySelectorAll(`[data-guide-event^="${d}:"]`));
+              subEvents[d] = eventInputs.map((inp, idx) => ({ num: idx + 1, title: `Событие ${idx + 1}`, partId: PARTS_BY_ID[inp.value] ? inp.value : null }));
+            }
+            const stageHost = document.getElementById('newCarStagesEditor');
+            const stageCount = Math.max(1, Math.min(15, Number(stageHost && stageHost.dataset.count || 4)));
+            const stages = Array.from({length:stageCount}, (_, i) => ({
+              id: `stage_${i+1}`, label: `Ап ${i+1}`,
+              starLabel: document.querySelector(`[data-stage-stars="${i}"]`)?.value || '*',
+              note: '', parts: emptyPartMap(0),
+              materialCounts: {
+                segment: Math.max(0, Number(document.querySelector(`[data-stage-count="${i}:segment"]`)?.value) || 0),
+                component: Math.max(0, Number(document.querySelector(`[data-stage-count="${i}:component"]`)?.value) || 0),
+                conversion: Math.max(0, Number(document.querySelector(`[data-stage-count="${i}:conversion"]`)?.value) || 0)
+              }
+            }));
             const newCar = {
               id: newId,
               name: carName,
@@ -3215,48 +3095,26 @@
               requirementsByStars: reqsByStars,
               dailySubEvents: subEvents,
               dailyFixedDrops: computeFixedDropsFromSubEvents(days, subEvents, {}),
-              upgradeStages: createDefaultUpgradeStages(days),
-              adminTelegramId: isCurrentUserAdmin() ? TELEGRAM_USER_ID : null,
-              isPersonal: true,
-              moderationStatus: 'draft'
+              upgradeStages: stages,
+              adminTelegramId: isCurrentUserAdmin() ? TELEGRAM_USER_ID : null
             };
 
             state.cars.unshift(newCar);
             state.selectedCarId = newId;
             state.progressByCar[newId] = createEmptyCarProgress(newCar);
             markCarEdited(newId);
-            // Личный прогресс синхронизируем сразу, а общий шаблон публикуется только после одобрения.
-            CloudStorage.syncDebounced(state, { progressCarId: newId });
 
             if (nameInput) nameInput.value = '';
             closeAddCarModal();
             scheduleSave();
             renderView();
-            showToast(`Машина «${carName}» добавлена. Отправляем на проверку...`);
+            showToast(`Машина «${carName}» добавлена в личный список`);
             CloudStorage.submitNewCarSuggestion(newCar)
-              .then(() => {
-                newCar.moderationStatus = 'pending';
-                scheduleSave();
-                renderView();
-                showToast(`«${carName}» отправлена администратору на проверку`);
-              })
+              .then(() => showToast(`«${carName}» отправлена на модерацию`))
               .catch((err) => {
-                newCar.moderationStatus = 'draft';
-                scheduleSave();
-                const message = err && err.message
-                  ? err.message
-                  : 'Неизвестная ошибка отправки заявки';
-                const diagnostic = `Машина «${carName}» сохранена в личном списке, но заявка не отправлена.\n\nПричина: ${message}`;
-                showToast('Заявка не отправлена — подробности на экране');
-                try {
-                  if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.showAlert === 'function') {
-                    window.Telegram.WebApp.showAlert(diagnostic);
-                  } else {
-                    window.alert(diagnostic);
-                  }
-                } catch (_) {
-                  window.alert(diagnostic);
-                }
+                const message = err && err.message ? err.message : 'Неизвестная ошибка';
+                const diagnostic = `Машина сохранена у вас, но заявка не отправлена.\n\n${message}`;
+                if (window.Telegram?.WebApp?.showAlert) window.Telegram.WebApp.showAlert(diagnostic); else window.alert(diagnostic);
               });
           });
         }

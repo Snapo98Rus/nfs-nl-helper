@@ -3,7 +3,6 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <title>NFS No Limits — Админка шаблонов и модерации</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -187,24 +186,9 @@
       };
 
       function detectUserId() {
-        // В Telegram используем ID из WebApp initData; URL/debug — запасные варианты для тестов.
         try {
-          const webApp = window.Telegram && window.Telegram.WebApp;
-          const tgUser = webApp && webApp.initDataUnsafe && webApp.initDataUnsafe.user;
+          const tgUser = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe && window.Telegram.WebApp.initDataUnsafe.user;
           if (tgUser && tgUser.id) return String(tgUser.id);
-          const rawInitData = webApp && webApp.initData;
-          if (rawInitData) {
-            const params = new URLSearchParams(rawInitData);
-            const userJson = params.get('user');
-            if (userJson) {
-              const parsedUser = JSON.parse(userJson);
-              if (parsedUser && parsedUser.id) return String(parsedUser.id);
-            }
-          }
-        } catch (_) {}
-        try {
-          const urlId = new URLSearchParams(window.location.search).get('tg_id');
-          if (urlId && urlId.trim()) return String(urlId).trim();
         } catch (_) {}
         try {
           const dbg = localStorage.getItem('nfs_debug_tg_id');
@@ -385,52 +369,42 @@
 
       async function approveSuggestion(sug) {
         const diff = sug.diff_payload || {};
-        let saved;
-
         if (sug.field_type === 'new_car' || diff.kind === 'new_car') {
-          const proposed = diff.car;
-          if (!proposed || !proposed.id || !proposed.name) {
-            throw new Error('В заявке новой машины отсутствуют обязательные данные');
-          }
-          const newTemplate = {
-            id: String(proposed.id),
-            name: String(proposed.name),
-            days: Number(proposed.days === 5 ? 5 : proposed.days || 7),
-            target_stars: Number(proposed.target_stars || 4),
-            requirements_by_stars: proposed.requirements_by_stars || { '3': emptyPartMap(0), '4': emptyPartMap(0), '5': emptyPartMap(0) },
-            daily_sub_events: proposed.daily_sub_events || buildDefaultSubEvents(Number(proposed.days || 7)),
-            upgrade_stages: proposed.upgrade_stages || createDefaultStages(Number(proposed.days || 7)),
-            admin_telegram_id: String(sug.author_tg_id || ADMIN_TELEGRAM_ID)
-          };
-          const alreadySaved = templates.find((t) => String(t.id) === newTemplate.id);
-          saved = alreadySaved || await saveTemplateToCloud(newTemplate);
-          if (!alreadySaved) templates.unshift(saved);
-          selectedTemplateId = saved.id;
-        } else {
-          if (!diff.path) throw new Error('Не указан diff_payload.path');
-          const tpl = templates.find((t) => String(t.id) === String(sug.car_id));
-          if (!tpl) throw new Error(`Шаблон "${sug.car_id}" не найден в cars_templates`);
-
-          const parts = String(diff.path).split('.').filter(Boolean);
-          const rootCol = parts[0];
-          const subPath = parts.slice(1).join('.');
-          const nextTpl = JSON.parse(JSON.stringify(tpl));
-
-          if (['requirements_by_stars', 'daily_sub_events', 'upgrade_stages'].includes(rootCol)) {
-            nextTpl[rootCol] = subPath ? setByPath(nextTpl[rootCol], subPath, diff.newValue) : diff.newValue;
-          } else if (sug.field_type === 'requirement') {
-            nextTpl.requirements_by_stars = setByPath(nextTpl.requirements_by_stars, diff.path, diff.newValue);
-          } else if (sug.field_type === 'subevent') {
-            nextTpl.daily_sub_events = setByPath(nextTpl.daily_sub_events, diff.path, diff.newValue);
-          } else if (sug.field_type === 'upgrade_stage') {
-            nextTpl.upgrade_stages = setByPath(nextTpl.upgrade_stages, diff.path, diff.newValue);
-          } else {
-            throw new Error(`Неизвестный путь: ${diff.path}`);
-          }
-
-          saved = await saveTemplateToCloud(nextTpl);
-          templates = templates.map((t) => (String(t.id) === String(saved.id) ? saved : t));
+          if (!diff.car || !diff.car.id || !diff.car.name) throw new Error('В заявке нет полных данных новой машины');
+          const savedNew = await saveTemplateToCloud(diff.car);
+          templates = [savedNew, ...templates.filter((t) => String(t.id) !== String(savedNew.id))];
+          const approveRes = await fetch(`${SUPABASE_URL}/rest/v1/template_suggestions?id=eq.${encodeURIComponent(sug.id)}`, {
+            method: 'PATCH', headers: buildHeaders({ Prefer: 'return=minimal' }),
+            body: JSON.stringify({ car_id: String(savedNew.id), status: 'approved', reviewed_at: new Date().toISOString(), reviewed_by: String(CURRENT_USER_ID) })
+          });
+          if (!approveRes.ok) { const txt = await approveRes.text().catch(() => ''); throw new Error(`Шаблон создан, но статус заявки не обновлён (${approveRes.status}): ${txt}`); }
+          suggestions = suggestions.filter((x) => String(x.id) !== String(sug.id));
+          return;
         }
+        if (!diff.path) throw new Error('Не указан diff_payload.path');
+
+        const tpl = templates.find((t) => String(t.id) === String(sug.car_id));
+        if (!tpl) throw new Error(`Шаблон "${sug.car_id}" не найден в cars_templates`);
+
+        const parts = String(diff.path).split('.').filter(Boolean);
+        const rootCol = parts[0];
+        const subPath = parts.slice(1).join('.');
+        const nextTpl = JSON.parse(JSON.stringify(tpl));
+
+        if (['requirements_by_stars', 'daily_sub_events', 'upgrade_stages'].includes(rootCol)) {
+          nextTpl[rootCol] = subPath ? setByPath(nextTpl[rootCol], subPath, diff.newValue) : diff.newValue;
+        } else if (sug.field_type === 'requirement') {
+          nextTpl.requirements_by_stars = setByPath(nextTpl.requirements_by_stars, diff.path, diff.newValue);
+        } else if (sug.field_type === 'subevent') {
+          nextTpl.daily_sub_events = setByPath(nextTpl.daily_sub_events, diff.path, diff.newValue);
+        } else if (sug.field_type === 'upgrade_stage') {
+          nextTpl.upgrade_stages = setByPath(nextTpl.upgrade_stages, diff.path, diff.newValue);
+        } else {
+          throw new Error(`Неизвестный путь: ${diff.path}`);
+        }
+
+        const saved = await saveTemplateToCloud(nextTpl);
+        templates = templates.map((t) => (String(t.id) === String(saved.id) ? saved : t));
 
         const updRes = await fetch(`${SUPABASE_URL}/rest/v1/template_suggestions?id=eq.${encodeURIComponent(sug.id)}`, {
           method: 'PATCH',
@@ -443,7 +417,7 @@
         });
         if (!updRes.ok) {
           const txt = await updRes.text().catch(() => '');
-          throw new Error(`Шаблон сохранён, но статус заявки не обновлён (${updRes.status}): ${txt}`);
+          throw new Error(`Ошибка обновления статуса заявки (${updRes.status}): ${txt}`);
         }
         suggestions = suggestions.filter((x) => String(x.id) !== String(sug.id));
       }
@@ -542,8 +516,8 @@
         if (!suggestions.length) {
           return `
             <div class="bg-tg-card border border-dashed border-tg-border rounded-2xl p-8 text-center space-y-1">
-              <div class="text-sm font-extrabold text-slate-200">Очередь модерации пуста</div>
-              <div class="text-xs text-tg-muted">Новые машины и предложения по существующим шаблонам появятся здесь автоматически.</div>
+              <div class="text-sm font-extrabold text-slate-200">Очередь правок пуста</div>
+              <div class="text-xs text-tg-muted">Новые предложения от игроков появятся здесь автоматически.</div>
             </div>
           `;
         }
@@ -557,42 +531,6 @@
 
         return Array.from(grouped.entries()).map(([carId, list]) => {
           const tpl = templates.find((t) => String(t.id) === carId);
-          const first = list[0];
-          const firstDiff = first.diff_payload || {};
-          const isNewCarRequest = first.field_type === 'new_car' || firstDiff.kind === 'new_car';
-          if (isNewCarRequest) {
-            const proposed = firstDiff.car || {};
-            const reqs = proposed.requirements_by_stars || {};
-            const starKey = String(proposed.target_stars || 4);
-            const reqMap = reqs[starKey] || {};
-            const reqLines = PARTS_CATALOG
-              .filter((part) => Number(reqMap[part.id] || 0) > 0)
-              .map((part) => `<span class="inline-flex items-center gap-1 rounded-lg bg-tg-card border border-tg-border px-2 py-1">${escapeHtml(part.name)}: <b class="text-amber-200">${Number(reqMap[part.id])}</b></span>`)
-              .join('');
-            const eventCount = Object.values(proposed.daily_sub_events || {}).reduce((sum, day) => sum + (Array.isArray(day) ? day.length : 0), 0);
-            return `
-              <section class="bg-tg-card border border-amber-400/35 rounded-2xl p-3 space-y-3">
-                <div class="flex items-start justify-between gap-2">
-                  <div class="min-w-0">
-                    <div class="text-[10px] uppercase tracking-wider font-extrabold text-amber-300">Новая машина · на проверке</div>
-                    <div class="font-extrabold text-base text-white break-words">${escapeHtml(proposed.name || 'Без названия')}</div>
-                    <div class="text-[11px] text-tg-muted mt-1">${escapeHtml(first.author_name || 'Игрок')} · ID ${escapeHtml(first.author_tg_id || '—')} ${first.created_at ? `· ${escapeHtml(formatIsoShort(first.created_at))}` : ''}</div>
-                  </div>
-                  <span class="shrink-0 text-[10px] font-bold rounded-lg bg-amber-500/15 border border-amber-400/30 text-amber-200 px-2 py-1">Новая заявка</span>
-                </div>
-                <div class="grid grid-cols-3 gap-2 text-center">
-                  <div class="rounded-xl bg-tg-bg border border-tg-border p-2"><div class="text-lg font-extrabold">${Number(proposed.days || 7)}</div><div class="text-[10px] text-tg-muted">дней</div></div>
-                  <div class="rounded-xl bg-tg-bg border border-tg-border p-2"><div class="text-lg font-extrabold">${Number(proposed.target_stars || 4)}★</div><div class="text-[10px] text-tg-muted">цель</div></div>
-                  <div class="rounded-xl bg-tg-bg border border-tg-border p-2"><div class="text-lg font-extrabold">${eventCount}</div><div class="text-[10px] text-tg-muted">событий</div></div>
-                </div>
-                <div class="space-y-1.5"><div class="text-xs font-bold text-slate-200">Нормы для ${escapeHtml(starKey)}★</div><div class="flex flex-wrap gap-1.5 text-[10px]">${reqLines || '<span class="text-xs text-tg-muted">Нормы не заполнены</span>'}</div></div>
-                <div class="flex items-center justify-end gap-2 border-t border-tg-border pt-2">
-                  <button type="button" data-act="approve" data-id="${escapeHtml(first.id)}" class="sug-btn touch-btn px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold">Одобрить и добавить шаблон</button>
-                  <button type="button" data-act="reject" data-id="${escapeHtml(first.id)}" class="sug-btn touch-btn px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-bold">Отклонить</button>
-                </div>
-              </section>
-            `;
-          }
           const title = tpl ? tpl.name : carId;
           return `
             <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2.5">
@@ -824,7 +762,7 @@
             try {
               if (act === 'approve') {
                 await approveSuggestion(sug);
-                showToast(sug.field_type === 'new_car' ? 'Машина добавлена в общие шаблоны' : 'Правка утверждена в эталон');
+                showToast('Правка утверждена в эталон');
               } else {
                 await rejectSuggestion(sug.id);
                 showToast('Заявка отклонена');
