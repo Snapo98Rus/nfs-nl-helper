@@ -702,7 +702,6 @@
           const editedCarIds = Array.isArray(parsed.editedCarIds)
             ? parsed.editedCarIds.filter((id) => cars.some((c) => c.id === id))
             : [selectedCarId];
-          if (!editedCarIds.includes(selectedCarId)) editedCarIds.unshift(selectedCarId);
 
           const progressByCar = parsed.progressByCar && typeof parsed.progressByCar === 'object' ? parsed.progressByCar : {};
           for (const c of cars) {
@@ -1507,12 +1506,44 @@
                   : ['Общий шаблон', 'bg-emerald-500/15 text-emerald-200 border-emerald-400/30'];
             moderationBar.innerHTML = `
               <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-tg-card border border-tg-border px-3 py-2">
-                <span class="text-[11px] font-bold rounded-lg border px-2 py-1 ${statusInfo[1]}">${statusInfo[0]}</span>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-[11px] font-bold rounded-lg border px-2 py-1 ${statusInfo[1]}">${statusInfo[0]}</span>
+                  <button id="completeCarProgressBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 text-[11px] font-bold">Выполнено</button>
+                  <button id="resetCarProgressBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-400/25 text-rose-200 text-[11px] font-bold">Обнулить</button>
+                </div>
                 <div class="flex items-center gap-1.5">
                   ${isPersonal && status !== 'pending' ? `<button id="submitCarModerationBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-sky-500/15 border border-sky-400/30 text-sky-200 text-[11px] font-bold">${status === 'rejected' ? 'Отправить повторно' : 'На модерацию'}</button>` : ''}
                   ${isPersonal ? '<button id="deletePersonalCarBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-400/25 text-rose-200 text-[11px] font-bold">Удалить</button>' : ''}
                 </div>
               </div>`;
+            const completeProgressBtn = document.getElementById('completeCarProgressBtn');
+            if (completeProgressBtn) completeProgressBtn.addEventListener('click', () => {
+              const carProgress = state.progressByCar[selectedCar.id] || (state.progressByCar[selectedCar.id] = createEmptyCarProgress(selectedCar));
+              const starKey = String(carProgress.targetStars || selectedCar.targetStars || 4);
+              const goals = clonePartMap((selectedCar.requirementsByStars && selectedCar.requirementsByStars[starKey]) || {}, 0);
+              carProgress.loggedParts = clonePartMap(goals, 0);
+              carProgress.checkedConversions = {};
+              PARTS_CATALOG.filter((part) => part.tier === 3 && Number(goals[part.id] || 0) > 0).forEach((part) => { carProgress.checkedConversions[part.id] = true; });
+              state.editedCarIds = (state.editedCarIds || []).filter((id) => String(id) !== String(selectedCar.id));
+              pushHistory(carProgress, 'Прогресс события отмечен выполненным (100%)');
+              scheduleSave();
+              renderView();
+              showToast('Событие отмечено выполненным');
+            });
+            const resetProgressBtn = document.getElementById('resetCarProgressBtn');
+            if (resetProgressBtn) resetProgressBtn.addEventListener('click', () => {
+              if (!window.confirm(`Обнулить прогресс события «${selectedCar.name}»?`)) return;
+              const carProgress = state.progressByCar[selectedCar.id] || (state.progressByCar[selectedCar.id] = createEmptyCarProgress(selectedCar));
+              carProgress.loggedParts = emptyPartMap(0);
+              carProgress.checkedConversions = {};
+              carProgress.completedDays = {};
+              carProgress.completedSubEvents = {};
+              state.editedCarIds = (state.editedCarIds || []).filter((id) => String(id) !== String(selectedCar.id));
+              pushHistory(carProgress, 'Прогресс события обнулён (0%)');
+              scheduleSave();
+              renderView();
+              showToast('Прогресс события обнулён');
+            });
             const submitBtn = document.getElementById('submitCarModerationBtn');
             if (submitBtn) submitBtn.addEventListener('click', async () => {
               submitBtn.disabled = true;
@@ -1614,9 +1645,11 @@
         );
         const checkedConvCount = conversionItems.filter((it) => Boolean(prog.checkedConversions[it.part.id])).length;
 
-        const availableHuntCount = stats.items.filter((it) => it.part.tier !== 3 && it.remainingToHunt > 0).length;
-        const huntList = stats.items
-          .filter((it) => it.part.tier !== 3 && it.remainingToHunt > 0)
+        const availableItems = stats.items.filter((it) => it.part.tier !== 3 && it.remainingToHunt > 0);
+        const availableHuntCount = availableItems.length;
+        if (huntTierFilter !== 'all' && !availableItems.some((it) => String(it.part.tier) === String(huntTierFilter))) huntTierFilter = 'all';
+        if (huntSystemFilter !== 'all' && !availableItems.some((it) => it.part.system === huntSystemFilter)) huntSystemFilter = 'all';
+        const huntList = availableItems
           .filter((it) => huntTierFilter === 'all' || it.part.tier === Number(huntTierFilter))
           .filter((it) => huntSystemFilter === 'all' || it.part.system === huntSystemFilter)
           .sort((a, b) => {
@@ -1625,9 +1658,6 @@
             return PARTS_CATALOG.findIndex((p) => p.id === a.part.id) - PARTS_CATALOG.findIndex((p) => p.id === b.part.id);
           });
         const activeRequirements = clonePartMap((car.requirementsByStars && car.requirementsByStars[String(prog.targetStars || 4)]) || {}, 0);
-        const filterButton = (label, attr, value, active, activeClass = 'bg-sky-500/20 border-sky-400/50 text-sky-200', inactiveClass = 'bg-tg-bg border-tg-border text-tg-muted hover:text-white') => `
-          <button type="button" ${attr}="${value}" class="hunt-filter-btn touch-btn px-2.5 py-1 rounded-lg border text-[11px] font-bold ${active ? activeClass : inactiveClass}">${label}</button>
-        `;
 
         const fixedList = stats.items.filter((it) => it.fixedTotal > 0);
 
@@ -1756,17 +1786,7 @@
                 <button type="button" id="huntSortOrderBtn" class="touch-btn px-2 py-1 rounded-lg border text-[10px] font-bold ${huntSortMode === 'order' ? 'bg-sky-500/20 border-sky-400/50 text-sky-200' : 'bg-tg-bg border-tg-border text-tg-muted'}">По порядку</button>
               </div>
             </div>
-            <div class="flex flex-wrap gap-1.5">
-              ${filterButton('Все типы', 'data-hunt-tier', 'all', huntTierFilter === 'all')}
-              ${filterButton('Сегмент', 'data-hunt-tier', '1', huntTierFilter === '1', 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200', 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300')}
-              ${filterButton('Компонент', 'data-hunt-tier', '2', huntTierFilter === '2')}
-            </div>
-            <div class="flex flex-wrap gap-1.5">
-              ${filterButton('Все узлы', 'data-hunt-system', 'all', huntSystemFilter === 'all')}
-              ${SYSTEMS.map((system) => filterButton(system.name, 'data-hunt-system', system.key, huntSystemFilter === system.key)).join('')}
-            </div>
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-[10px] text-tg-muted">Фильтры можно сочетать</span>
+            <div class="flex items-center justify-end gap-2">
               <button type="button" id="toggleHuntGoalEditorBtn" class="touch-btn px-2.5 py-1.5 rounded-lg bg-tg-bg border border-tg-border text-[11px] font-bold text-amber-300">${huntGoalEditorOpen ? 'Скрыть цели' : '✎ Редактировать цели'}</button>
             </div>
             ${huntGoalEditorOpen ? `
@@ -1797,12 +1817,12 @@
               <div class="bg-tg-card border border-tg-border rounded-2xl p-3 flex items-center justify-between gap-2.5">
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-1.5 flex-wrap">
-                    <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-md border ${it.system.badge}">
+                    <button type="button" data-hunt-system="${escapeHtml(it.part.system)}" title="Фильтр по узлу" class="text-[10px] font-extrabold px-2 py-0.5 rounded-md border touch-btn ${huntSystemFilter === it.part.system ? 'ring-1 ring-sky-300 ' : ''}${it.system.badge}">
                       ${escapeHtml(it.system.short)}
-                    </span>
-                    <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md border ${it.part.tier === 1 ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35' : 'bg-tg-bg text-tg-muted border-tg-border'}">
+                    </button>
+                    <button type="button" data-hunt-tier="${it.part.tier}" title="Фильтр по типу материала" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md border touch-btn ${huntTierFilter === String(it.part.tier) ? 'ring-1 ring-sky-300 ' : ''}${it.part.tier === 2 ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35' : 'bg-tg-bg text-tg-muted border-tg-border'}">
                       ${escapeHtml(it.part.tierLabel)}
-                    </span>
+                    </button>
                     ${it.fixedTotal > 0 ? `
                       <span class="text-[10px] font-semibold text-sky-300">
                         Фикс: ${it.fixedReceived}/${it.fixedTotal}
@@ -2565,8 +2585,16 @@
         if (sortRemainingBtn) sortRemainingBtn.addEventListener('click', () => { huntSortMode = 'remaining'; renderView(); });
         const sortOrderBtn = document.getElementById('huntSortOrderBtn');
         if (sortOrderBtn) sortOrderBtn.addEventListener('click', () => { huntSortMode = 'order'; renderView(); });
-        document.querySelectorAll('[data-hunt-tier]').forEach((btn) => btn.addEventListener('click', () => { huntTierFilter = btn.getAttribute('data-hunt-tier') || 'all'; renderView(); }));
-        document.querySelectorAll('[data-hunt-system]').forEach((btn) => btn.addEventListener('click', () => { huntSystemFilter = btn.getAttribute('data-hunt-system') || 'all'; renderView(); }));
+        document.querySelectorAll('[data-hunt-tier]').forEach((btn) => btn.addEventListener('click', () => {
+          const selected = btn.getAttribute('data-hunt-tier') || 'all';
+          huntTierFilter = huntTierFilter === selected ? 'all' : selected;
+          renderView();
+        }));
+        document.querySelectorAll('[data-hunt-system]').forEach((btn) => btn.addEventListener('click', () => {
+          const selected = btn.getAttribute('data-hunt-system') || 'all';
+          huntSystemFilter = huntSystemFilter === selected ? 'all' : selected;
+          renderView();
+        }));
 
         const toggleGoalEditorBtn = document.getElementById('toggleHuntGoalEditorBtn');
         if (toggleGoalEditorBtn) toggleGoalEditorBtn.addEventListener('click', () => { huntGoalEditorOpen = !huntGoalEditorOpen; renderView(); });
