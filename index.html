@@ -1272,6 +1272,10 @@
       let state = loadState();
       let pendingParsedGuide = null;
       let saveTimer = null;
+      let huntSortMode = 'remaining';
+      let huntTierFilter = 'all';
+      let huntSystemFilter = 'all';
+      let huntGoalEditorOpen = false;
 
       function queuePlayerSuggestion(payload) {
         CloudStorage.submitTemplateSuggestion(payload)
@@ -1610,13 +1614,20 @@
         );
         const checkedConvCount = conversionItems.filter((it) => Boolean(prog.checkedConversions[it.part.id])).length;
 
+        const availableHuntCount = stats.items.filter((it) => it.part.tier !== 3 && it.remainingToHunt > 0).length;
         const huntList = stats.items
           .filter((it) => it.part.tier !== 3 && it.remainingToHunt > 0)
+          .filter((it) => huntTierFilter === 'all' || it.part.tier === Number(huntTierFilter))
+          .filter((it) => huntSystemFilter === 'all' || it.part.system === huntSystemFilter)
           .sort((a, b) => {
+            if (huntSortMode === 'order') return PARTS_CATALOG.findIndex((p) => p.id === a.part.id) - PARTS_CATALOG.findIndex((p) => p.id === b.part.id);
             if (b.remainingToHunt !== a.remainingToHunt) return b.remainingToHunt - a.remainingToHunt;
-            if (a.part.tier !== b.part.tier) return a.part.tier - b.part.tier;
-            return a.part.name.localeCompare(b.part.name, 'ru');
+            return PARTS_CATALOG.findIndex((p) => p.id === a.part.id) - PARTS_CATALOG.findIndex((p) => p.id === b.part.id);
           });
+        const activeRequirements = clonePartMap((car.requirementsByStars && car.requirementsByStars[String(prog.targetStars || 4)]) || {}, 0);
+        const filterButton = (label, attr, value, active, activeClass = 'bg-sky-500/20 border-sky-400/50 text-sky-200', inactiveClass = 'bg-tg-bg border-tg-border text-tg-muted hover:text-white') => `
+          <button type="button" ${attr}="${value}" class="hunt-filter-btn touch-btn px-2.5 py-1 rounded-lg border text-[11px] font-bold ${active ? activeClass : inactiveClass}">${label}</button>
+        `;
 
         const fixedList = stats.items.filter((it) => it.fixedTotal > 0);
 
@@ -1736,17 +1747,51 @@
           ` : ''}
 
           <section class="space-y-2">
-            <div class="flex items-center justify-between px-0.5">
+            <div class="flex items-center justify-between gap-2 px-0.5">
               <h2 class="text-xs uppercase tracking-wider font-extrabold text-tg-muted">
                 Приоритет добычи (${huntList.length})
               </h2>
-              <span class="text-[11px] text-tg-muted">Сортировка: по остатку</span>
+              <div class="flex items-center gap-1">
+                <button type="button" id="huntSortRemainingBtn" class="touch-btn px-2 py-1 rounded-lg border text-[10px] font-bold ${huntSortMode === 'remaining' ? 'bg-sky-500/20 border-sky-400/50 text-sky-200' : 'bg-tg-bg border-tg-border text-tg-muted'}">По остатку</button>
+                <button type="button" id="huntSortOrderBtn" class="touch-btn px-2 py-1 rounded-lg border text-[10px] font-bold ${huntSortMode === 'order' ? 'bg-sky-500/20 border-sky-400/50 text-sky-200' : 'bg-tg-bg border-tg-border text-tg-muted'}">По порядку</button>
+              </div>
             </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${filterButton('Все типы', 'data-hunt-tier', 'all', huntTierFilter === 'all')}
+              ${filterButton('Сегмент', 'data-hunt-tier', '1', huntTierFilter === '1', 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200', 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300')}
+              ${filterButton('Компонент', 'data-hunt-tier', '2', huntTierFilter === '2')}
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${filterButton('Все узлы', 'data-hunt-system', 'all', huntSystemFilter === 'all')}
+              ${SYSTEMS.map((system) => filterButton(system.name, 'data-hunt-system', system.key, huntSystemFilter === system.key)).join('')}
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] text-tg-muted">Фильтры можно сочетать</span>
+              <button type="button" id="toggleHuntGoalEditorBtn" class="touch-btn px-2.5 py-1.5 rounded-lg bg-tg-bg border border-tg-border text-[11px] font-bold text-amber-300">${huntGoalEditorOpen ? 'Скрыть цели' : '✎ Редактировать цели'}</button>
+            </div>
+            ${huntGoalEditorOpen ? `
+              <div class="bg-tg-bg/70 border border-amber-400/30 rounded-xl p-3 space-y-2">
+                <div class="text-xs font-bold text-white">Цели фарма для ${prog.targetStars || 4}★</div>
+                <div class="text-[10px] text-tg-muted">Изменения применятся только после нажатия «Сохранить цели». Остаток будет пересчитан; отметки добытых деталей сохраняются.</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-72 overflow-y-auto">
+                  ${PARTS_CATALOG.map((part) => `
+                    <label class="flex items-center justify-between gap-2 bg-tg-card border border-tg-border rounded-lg px-2 py-1.5">
+                      <span class="text-[10px] text-slate-200">${escapeHtml(part.name)}</span>
+                      <input type="number" min="0" max="999" step="1" data-hunt-goal="${part.id}" value="${activeRequirements[part.id] || 0}" class="w-16 bg-tg-bg border border-tg-border rounded-lg px-1.5 py-1 text-center text-xs font-extrabold text-tg-accent" />
+                    </label>
+                  `).join('')}
+                </div>
+                <div class="flex justify-end gap-2">
+                  <button type="button" id="cancelHuntGoalsBtn" class="touch-btn px-3 py-1.5 rounded-lg bg-tg-card border border-tg-border text-xs font-bold text-tg-muted">Отмена</button>
+                  <button type="button" id="saveHuntGoalsBtn" class="touch-btn px-3 py-1.5 rounded-lg bg-tg-accent text-slate-950 text-xs font-extrabold">Сохранить цели</button>
+                </div>
+              </div>
+            ` : ''}
 
             ${huntList.length === 0 ? `
-              <div class="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-4 text-center space-y-1">
-                <div class="text-sm font-extrabold text-emerald-300">Все детали для цели ${prog.targetStars}★ добыты!</div>
-                <div class="text-xs text-tg-muted">Завершённые детали скрыты, чтобы не загромождать экран.</div>
+              <div class="${availableHuntCount === 0 ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-tg-bg border-tg-border'} border rounded-2xl p-4 text-center space-y-1">
+                <div class="text-sm font-extrabold ${availableHuntCount === 0 ? 'text-emerald-300' : 'text-white'}">${availableHuntCount === 0 ? `Все детали для цели ${prog.targetStars}★ добыты!` : 'По выбранным фильтрам материалов нет'}</div>
+                <div class="text-xs text-tg-muted">${availableHuntCount === 0 ? 'Завершённые детали скрыты, чтобы не загромождать экран.' : 'Измените тип материала или узел, чтобы увидеть другие позиции.'}</div>
               </div>
             ` : huntList.map((it) => `
               <div class="bg-tg-card border border-tg-border rounded-2xl p-3 flex items-center justify-between gap-2.5">
@@ -1755,7 +1800,7 @@
                     <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-md border ${it.system.badge}">
                       ${escapeHtml(it.system.short)}
                     </span>
-                    <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-tg-bg text-tg-muted border border-tg-border">
+                    <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md border ${it.part.tier === 1 ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35' : 'bg-tg-bg text-tg-muted border-tg-border'}">
                       ${escapeHtml(it.part.tierLabel)}
                     </span>
                     ${it.fixedTotal > 0 ? `
@@ -2516,6 +2561,39 @@
       }
 
       function bindHuntEvents(car, prog) {
+        const sortRemainingBtn = document.getElementById('huntSortRemainingBtn');
+        if (sortRemainingBtn) sortRemainingBtn.addEventListener('click', () => { huntSortMode = 'remaining'; renderView(); });
+        const sortOrderBtn = document.getElementById('huntSortOrderBtn');
+        if (sortOrderBtn) sortOrderBtn.addEventListener('click', () => { huntSortMode = 'order'; renderView(); });
+        document.querySelectorAll('[data-hunt-tier]').forEach((btn) => btn.addEventListener('click', () => { huntTierFilter = btn.getAttribute('data-hunt-tier') || 'all'; renderView(); }));
+        document.querySelectorAll('[data-hunt-system]').forEach((btn) => btn.addEventListener('click', () => { huntSystemFilter = btn.getAttribute('data-hunt-system') || 'all'; renderView(); }));
+
+        const toggleGoalEditorBtn = document.getElementById('toggleHuntGoalEditorBtn');
+        if (toggleGoalEditorBtn) toggleGoalEditorBtn.addEventListener('click', () => { huntGoalEditorOpen = !huntGoalEditorOpen; renderView(); });
+        const cancelGoalsBtn = document.getElementById('cancelHuntGoalsBtn');
+        if (cancelGoalsBtn) cancelGoalsBtn.addEventListener('click', () => { huntGoalEditorOpen = false; renderView(); });
+        const saveGoalsBtn = document.getElementById('saveHuntGoalsBtn');
+        if (saveGoalsBtn) saveGoalsBtn.addEventListener('click', () => {
+          const nextGoals = emptyPartMap(0);
+          let valid = true;
+          document.querySelectorAll('[data-hunt-goal]').forEach((input) => {
+            const partId = input.getAttribute('data-hunt-goal');
+            const raw = input.value.trim();
+            const value = Number(raw);
+            if (!PARTS_BY_ID[partId] || raw === '' || !Number.isInteger(value) || value < 0 || value > 999) valid = false;
+            else nextGoals[partId] = value;
+          });
+          if (!valid) { showToast('Проверьте цели: нужны целые числа от 0 до 999'); return; }
+          if (!car.requirementsByStars || typeof car.requirementsByStars !== 'object') car.requirementsByStars = {};
+          const starKey = String(prog.targetStars || 4);
+          car.requirementsByStars[starKey] = nextGoals;
+          markCarEdited(car.id);
+          pushHistory(prog, `Цели фарма для ${starKey}★ отредактированы`);
+          huntGoalEditorOpen = false;
+          scheduleSave();
+          renderView();
+          showToast('Цели фарма сохранены');
+        });
         document.querySelectorAll('.star-target-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
             const star = Number(btn.getAttribute('data-star'));
