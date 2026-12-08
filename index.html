@@ -997,8 +997,7 @@
           appState.progressByCar = appState.progressByCar || {};
 
           for (const [carId, row] of progressByCarId.entries()) {
-            if (outbox.progressCarIds.includes(carId)) continue;
-            const carObj = appState.cars.find((c) => c.id === carId);
+            if (outbox.progressCarIds.includes(carId)) continue;            const carObj = appState.cars.find((c) => c.id === carId);
             if (!carObj) continue;
             const baseProg = createEmptyCarProgress(carObj);
             appState.progressByCar[carId] = {
@@ -1275,6 +1274,9 @@
       let huntTierFilter = 'all';
       let huntSystemFilter = 'all';
       let huntGoalEditorOpen = false;
+      let showZeroHuntItems = false;
+      let progressActionsExpanded = false;
+      let progressActionsCarId = null;
 
       function queuePlayerSuggestion(payload) {
         CloudStorage.submitTemplateSuggestion(payload)
@@ -1495,6 +1497,10 @@
           if (!selectedCar) {
             moderationBar.innerHTML = '';
           } else {
+            if (progressActionsCarId !== String(selectedCar.id)) {
+              progressActionsExpanded = false;
+              progressActionsCarId = String(selectedCar.id);
+            }
             const isPersonal = selectedCar.isPersonal === true;
             const status = selectedCar.moderationStatus || (isPersonal ? 'draft' : 'approved');
             const statusInfo = status === 'pending'
@@ -1508,14 +1514,22 @@
               <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-tg-card border border-tg-border px-3 py-2">
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="text-[11px] font-bold rounded-lg border px-2 py-1 ${statusInfo[1]}">${statusInfo[0]}</span>
-                  <button id="completeCarProgressBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 text-[11px] font-bold">Выполнено</button>
-                  <button id="resetCarProgressBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-400/25 text-rose-200 text-[11px] font-bold">Обнулить</button>
+                  <button id="toggleProgressActionsBtn" type="button" aria-expanded="${progressActionsExpanded}" class="touch-btn px-2.5 py-1.5 rounded-lg bg-tg-bg border border-tg-border text-tg-muted text-[11px] font-bold">${progressActionsExpanded ? 'Скрыть действия ▲' : 'Действия с прогрессом ▼'}</button>
+                  <div class="${progressActionsExpanded ? 'flex' : 'hidden'} items-center gap-1.5" id="progressActionsPanel">
+                    <button id="completeCarProgressBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 text-[11px] font-bold">Выполнено</button>
+                    <button id="resetCarProgressBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-400/25 text-rose-200 text-[11px] font-bold">Обнулить</button>
+                  </div>
                 </div>
                 <div class="flex items-center gap-1.5">
                   ${isPersonal && status !== 'pending' ? `<button id="submitCarModerationBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-sky-500/15 border border-sky-400/30 text-sky-200 text-[11px] font-bold">${status === 'rejected' ? 'Отправить повторно' : 'На модерацию'}</button>` : ''}
                   ${isPersonal ? '<button id="deletePersonalCarBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-400/25 text-rose-200 text-[11px] font-bold">Удалить</button>' : ''}
                 </div>
               </div>`;
+            const toggleProgressActionsBtn = document.getElementById('toggleProgressActionsBtn');
+            if (toggleProgressActionsBtn) toggleProgressActionsBtn.addEventListener('click', () => {
+              progressActionsExpanded = !progressActionsExpanded;
+              renderView();
+            });
             const completeProgressBtn = document.getElementById('completeCarProgressBtn');
             if (completeProgressBtn) completeProgressBtn.addEventListener('click', () => {
               const carProgress = state.progressByCar[selectedCar.id] || (state.progressByCar[selectedCar.id] = createEmptyCarProgress(selectedCar));
@@ -1525,6 +1539,7 @@
               carProgress.checkedConversions = {};
               PARTS_CATALOG.filter((part) => part.tier === 3 && Number(goals[part.id] || 0) > 0).forEach((part) => { carProgress.checkedConversions[part.id] = true; });
               state.editedCarIds = (state.editedCarIds || []).filter((id) => String(id) !== String(selectedCar.id));
+              progressActionsExpanded = false;
               pushHistory(carProgress, 'Прогресс события отмечен выполненным (100%)');
               scheduleSave();
               renderView();
@@ -1539,6 +1554,7 @@
               carProgress.completedDays = {};
               carProgress.completedSubEvents = {};
               state.editedCarIds = (state.editedCarIds || []).filter((id) => String(id) !== String(selectedCar.id));
+              progressActionsExpanded = false;
               pushHistory(carProgress, 'Прогресс события обнулён (0%)');
               scheduleSave();
               renderView();
@@ -1649,7 +1665,8 @@
         const availableHuntCount = availableItems.length;
         if (huntTierFilter !== 'all' && !availableItems.some((it) => String(it.part.tier) === String(huntTierFilter))) huntTierFilter = 'all';
         if (huntSystemFilter !== 'all' && !availableItems.some((it) => it.part.system === huntSystemFilter)) huntSystemFilter = 'all';
-        const huntList = availableItems
+        const huntSourceItems = stats.items.filter((it) => it.part.tier !== 3 && (showZeroHuntItems || it.remainingToHunt > 0));
+        const huntList = huntSourceItems
           .filter((it) => huntTierFilter === 'all' || it.part.tier === Number(huntTierFilter))
           .filter((it) => huntSystemFilter === 'all' || it.part.system === huntSystemFilter)
           .sort((a, b) => {
@@ -1658,8 +1675,6 @@
             return PARTS_CATALOG.findIndex((p) => p.id === a.part.id) - PARTS_CATALOG.findIndex((p) => p.id === b.part.id);
           });
         const activeRequirements = clonePartMap((car.requirementsByStars && car.requirementsByStars[String(prog.targetStars || 4)]) || {}, 0);
-
-        const fixedList = stats.items.filter((it) => it.fixedTotal > 0);
 
         return `
           <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2.5">
@@ -1749,33 +1764,6 @@
             </section>
           ` : ''}
 
-          ${fixedList.length > 0 ? `
-            <section class="bg-tg-card border border-tg-border rounded-2xl overflow-hidden">
-              <button
-                id="toggleDailyDropsBtn"
-                type="button"
-                class="w-full px-3 py-2 flex items-center justify-between gap-2 text-left"
-              >
-                <span class="text-xs font-bold text-tg-muted">
-                  Фикс-награды из гонок (для сверки и добивания пропусков)
-                </span>
-                <span class="text-xs font-bold text-tg-accent">
-                  ${state.dailyDropsExpanded ? 'Скрыть ▲' : 'Показать ▼'}
-                </span>
-              </button>
-              ${state.dailyDropsExpanded ? `
-                <div class="px-3 pb-3 pt-1 border-t border-tg-border/70 grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                  ${fixedList.map((it) => `
-                    <div class="bg-tg-bg/80 border border-tg-border/70 rounded-xl px-2.5 py-1.5 flex items-center justify-between text-xs">
-                      <span class="truncate text-slate-200">${escapeHtml(it.part.name)}</span>
-                      <span class="font-extrabold text-sky-300 ml-1.5 shrink-0">${it.fixedReceived}/${it.fixedTotal}</span>
-                    </div>
-                  `).join('')}
-                </div>
-              ` : ''}
-            </section>
-          ` : ''}
-
           <section class="space-y-2">
             <div class="flex items-center justify-between gap-2 px-0.5">
               <h2 class="text-xs uppercase tracking-wider font-extrabold text-tg-muted">
@@ -1786,28 +1774,6 @@
                 <button type="button" id="huntSortOrderBtn" class="touch-btn px-2 py-1 rounded-lg border text-[10px] font-bold ${huntSortMode === 'order' ? 'bg-sky-500/20 border-sky-400/50 text-sky-200' : 'bg-tg-bg border-tg-border text-tg-muted'}">По порядку</button>
               </div>
             </div>
-            <div class="flex items-center justify-end gap-2">
-              <button type="button" id="toggleHuntGoalEditorBtn" class="touch-btn px-2.5 py-1.5 rounded-lg bg-tg-bg border border-tg-border text-[11px] font-bold text-amber-300">${huntGoalEditorOpen ? 'Скрыть цели' : '✎ Редактировать цели'}</button>
-            </div>
-            ${huntGoalEditorOpen ? `
-              <div class="bg-tg-bg/70 border border-amber-400/30 rounded-xl p-3 space-y-2">
-                <div class="text-xs font-bold text-white">Цели фарма для ${prog.targetStars || 4}★</div>
-                <div class="text-[10px] text-tg-muted">Изменения применятся только после нажатия «Сохранить цели». Остаток будет пересчитан; отметки добытых деталей сохраняются.</div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-72 overflow-y-auto">
-                  ${PARTS_CATALOG.map((part) => `
-                    <label class="flex items-center justify-between gap-2 bg-tg-card border border-tg-border rounded-lg px-2 py-1.5">
-                      <span class="text-[10px] text-slate-200">${escapeHtml(part.name)}</span>
-                      <input type="number" min="0" max="999" step="1" data-hunt-goal="${part.id}" value="${activeRequirements[part.id] || 0}" class="w-16 bg-tg-bg border border-tg-border rounded-lg px-1.5 py-1 text-center text-xs font-extrabold text-tg-accent" />
-                    </label>
-                  `).join('')}
-                </div>
-                <div class="flex justify-end gap-2">
-                  <button type="button" id="cancelHuntGoalsBtn" class="touch-btn px-3 py-1.5 rounded-lg bg-tg-card border border-tg-border text-xs font-bold text-tg-muted">Отмена</button>
-                  <button type="button" id="saveHuntGoalsBtn" class="touch-btn px-3 py-1.5 rounded-lg bg-tg-accent text-slate-950 text-xs font-extrabold">Сохранить цели</button>
-                </div>
-              </div>
-            ` : ''}
-
             ${huntList.length === 0 ? `
               <div class="${availableHuntCount === 0 ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-tg-bg border-tg-border'} border rounded-2xl p-4 text-center space-y-1">
                 <div class="text-sm font-extrabold ${availableHuntCount === 0 ? 'text-emerald-300' : 'text-white'}">${availableHuntCount === 0 ? `Все детали для цели ${prog.targetStars}★ добыты!` : 'По выбранным фильтрам материалов нет'}</div>
@@ -1823,11 +1789,6 @@
                     <button type="button" data-hunt-tier="${it.part.tier}" title="Фильтр по типу материала" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md border touch-btn ${huntTierFilter === String(it.part.tier) ? 'ring-1 ring-sky-300 ' : ''}${it.part.tier === 2 ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35' : 'bg-tg-bg text-tg-muted border-tg-border'}">
                       ${escapeHtml(it.part.tierLabel)}
                     </button>
-                    ${it.fixedTotal > 0 ? `
-                      <span class="text-[10px] font-semibold text-sky-300">
-                        Фикс: ${it.fixedReceived}/${it.fixedTotal}
-                      </span>
-                    ` : ''}
                   </div>
                   <div class="text-sm font-extrabold text-white mt-1 truncate">
                     ${escapeHtml(it.part.name)}
@@ -1861,6 +1822,28 @@
                 </div>
               </div>
             `).join('')}
+            <div class="flex items-center justify-between gap-2 pt-1">
+              <button type="button" id="toggleZeroHuntItemsBtn" aria-pressed="${showZeroHuntItems}" class="touch-btn px-2.5 py-1.5 rounded-lg bg-tg-bg border border-tg-border text-[10px] font-bold text-tg-muted">${showZeroHuntItems ? 'Скрыть нулевые остатки' : 'Показать нулевые остатки'}</button>
+              <button type="button" id="toggleHuntGoalEditorBtn" class="touch-btn px-2.5 py-1.5 rounded-lg bg-tg-bg border border-tg-border text-[10px] font-bold text-amber-300">${huntGoalEditorOpen ? 'Скрыть цели' : '✎ Редактировать цели'}</button>
+            </div>
+            ${huntGoalEditorOpen ? `
+              <div class="bg-tg-bg/70 border border-amber-400/30 rounded-xl p-3 space-y-2">
+                <div class="text-xs font-bold text-white">Цели фарма для ${prog.targetStars || 4}★</div>
+                <div class="text-[10px] text-tg-muted">Изменения применятся только после нажатия «Сохранить цели». Остаток будет пересчитан; отметки добытых деталей сохраняются.</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-72 overflow-y-auto">
+                  ${PARTS_CATALOG.map((part) => `
+                    <label class="flex items-center justify-between gap-2 bg-tg-card border border-tg-border rounded-lg px-2 py-1.5">
+                      <span class="text-[10px] text-slate-200">${escapeHtml(part.name)}</span>
+                      <input type="number" min="0" max="999" step="1" data-hunt-goal="${part.id}" value="${activeRequirements[part.id] || 0}" class="w-16 bg-tg-bg border border-tg-border rounded-lg px-1.5 py-1 text-center text-xs font-extrabold text-tg-accent" />
+                    </label>
+                  `).join('')}
+                </div>
+                <div class="flex justify-end gap-2">
+                  <button type="button" id="cancelHuntGoalsBtn" class="touch-btn px-3 py-1.5 rounded-lg bg-tg-card border border-tg-border text-xs font-bold text-tg-muted">Отмена</button>
+                  <button type="button" id="saveHuntGoalsBtn" class="touch-btn px-3 py-1.5 rounded-lg bg-tg-accent text-slate-950 text-xs font-extrabold">Сохранить цели</button>
+                </div>
+              </div>
+            ` : ''}
           </section>
         `;
       }
@@ -1882,13 +1865,32 @@
         return { seg, cmp, conv, total: seg + cmp + conv };
       }
 
-      function renderAuditView(car, prog) {
+      function renderAuditView(car, prog, stats) {
+        const fixedList = stats.items.filter((it) => it.fixedTotal > 0);
         const stages = normalizeUpgradeStagesList(prog.upgradeStages || car.upgradeStages, car.days);
         prog.upgradeStages = stages;
         const activeStage = stages.find((s) => s.id === prog.selectedStageId) || stages[0];
         const stageSummary = summarizeStageByTier(activeStage);
 
         return `
+          ${fixedList.length > 0 ? `
+            <section class="bg-tg-card border border-tg-border rounded-2xl overflow-hidden">
+              <button id="toggleDailyDropsBtn" type="button" aria-expanded="${state.dailyDropsExpanded}" class="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left">
+                <span class="text-xs font-bold text-tg-muted">Фикс-награды из гонок (для сверки и добивания пропусков)</span>
+                <span class="text-xs font-bold text-tg-accent">${state.dailyDropsExpanded ? 'Скрыть ▲' : 'Показать ▼'}</span>
+              </button>
+              ${state.dailyDropsExpanded ? `
+                <div class="px-3 pb-3 pt-1 border-t border-tg-border/70 grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  ${fixedList.map((it) => `
+                    <div class="bg-tg-bg/80 border border-tg-border/70 rounded-xl px-2.5 py-1.5 flex items-center justify-between text-xs">
+                      <span class="truncate text-slate-200">${escapeHtml(it.part.name)}</span>
+                      <span class="font-extrabold text-sky-300 ml-1.5 shrink-0">${it.fixedReceived}/${it.fixedTotal}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : ''}
+            </section>
+          ` : ''}
           <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <div>
@@ -1994,8 +1996,7 @@
 
               return `
                 <div class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2">
-                  <div class="flex items-center justify-between gap-2">
-                    <div class="flex items-center gap-2">
+                  <div class="flex items-center justify-between gap-2">                    <div class="flex items-center gap-2">
                       <span class="text-xs font-extrabold px-2 py-0.5 rounded-lg border ${sys.badge}">
                         ${escapeHtml(sys.name)}
                       </span>
@@ -2560,7 +2561,7 @@
           mainEl.innerHTML = renderHuntView(car, prog, stats);
           bindHuntEvents(car, prog);
         } else if (state.activeTab === 'audit') {
-          mainEl.innerHTML = renderAuditView(car, prog);
+          mainEl.innerHTML = renderAuditView(car, prog, stats);
           bindAuditEvents(car, prog);
         } else {
           mainEl.innerHTML = renderGuideView(car, prog);
@@ -2596,6 +2597,11 @@
           renderView();
         }));
 
+        const toggleZeroItemsBtn = document.getElementById('toggleZeroHuntItemsBtn');
+        if (toggleZeroItemsBtn) toggleZeroItemsBtn.addEventListener('click', () => {
+          showZeroHuntItems = !showZeroHuntItems;
+          renderView();
+        });
         const toggleGoalEditorBtn = document.getElementById('toggleHuntGoalEditorBtn');
         if (toggleGoalEditorBtn) toggleGoalEditorBtn.addEventListener('click', () => { huntGoalEditorOpen = !huntGoalEditorOpen; renderView(); });
         const cancelGoalsBtn = document.getElementById('cancelHuntGoalsBtn');
@@ -2666,15 +2672,6 @@
           });
         });
 
-        const toggleDailyBtn = document.getElementById('toggleDailyDropsBtn');
-        if (toggleDailyBtn) {
-          toggleDailyBtn.addEventListener('click', () => {
-            state.dailyDropsExpanded = !state.dailyDropsExpanded;
-            scheduleSave();
-            renderView();
-          });
-        }
-
         document.querySelectorAll('.hunt-inc-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
             const partId = btn.getAttribute('data-hunt-inc');
@@ -2708,6 +2705,15 @@
       }
 
       function bindAuditEvents(car, prog) {
+        const toggleDailyBtn = document.getElementById('toggleDailyDropsBtn');
+        if (toggleDailyBtn) {
+          toggleDailyBtn.addEventListener('click', () => {
+            state.dailyDropsExpanded = !state.dailyDropsExpanded;
+            scheduleSave();
+            renderView();
+          });
+        }
+
         document.querySelectorAll('.stage-tab-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
             prog.selectedStageId = btn.getAttribute('data-stage-id');
@@ -2989,8 +2995,7 @@
         document.querySelectorAll('.subevent-part-select').forEach((sel) => {
           sel.addEventListener('change', () => {
             const evNum = Number(sel.getAttribute('data-subevent-select')) || 1;
-            const subEventsMap = getCarDailySubEvents(car);
-            if (subEventsMap[selectedDay] && subEventsMap[selectedDay][evNum - 1]) {
+            const subEventsMap = getCarDailySubEvents(car);            if (subEventsMap[selectedDay] && subEventsMap[selectedDay][evNum - 1]) {
               const oldPartId = subEventsMap[selectedDay][evNum - 1].partId || null;
               const newPartId = sel.value || null;
               subEventsMap[selectedDay][evNum - 1].partId = newPartId;
