@@ -453,7 +453,10 @@
           const checks = {};
           const installedCounts = emptyPartMap(0);
           PARTS_CATALOG.filter((part) => part.system === sys.key).forEach((part) => {
-            checks[part.id] = Array.isArray(src.checks && src.checks[part.id]) ? src.checks[part.id].map(Boolean) : [];
+            // Array.from заполняет и разреженные элементы массива: map(Boolean) оставлял holes,
+            // из-за которых при отметке материалов не по порядку часть галочек пропадала.
+            const sourceMarks = Array.isArray(src.checks && src.checks[part.id]) ? src.checks[part.id] : [];
+            checks[part.id] = Array.from(sourceMarks, (value) => Boolean(value));
             // Для старых сохранений переносим уже отмеченные материалы в накопительный счётчик.
             const savedTotal = src.installedCounts && src.installedCounts[part.id];
             installedCounts[part.id] = savedTotal !== undefined && savedTotal !== null
@@ -2708,8 +2711,22 @@
           prog.calculatorWarehouse[id]=Math.max(0,Math.min(9999,(Number(prog.calculatorWarehouse[id])||0)+delta)); markCarEdited(car.id); scheduleSave(); renderView();
         }));
         document.querySelectorAll('[data-garage-check]').forEach((btn) => btn.addEventListener('click', () => {
-          const [systemKey,partId,indexRaw]=btn.dataset.garageCheck.split(':'); const idx=Number(indexRaw); const garage=prog.calculatorGarage[systemKey]; if(!garage||!PARTS_BY_ID[partId])return;
-          const marks=garage.checks[partId]||[]; const next=!Boolean(marks[idx]); marks[idx]=next; garage.checks[partId]=marks;
+          const [systemKey,partId,indexRaw]=btn.dataset.garageCheck.split(':');
+          const idx=Number(indexRaw);
+          const garage=prog.calculatorGarage[systemKey];
+          const part=PARTS_BY_ID[partId];
+          if(!garage||!part||!Number.isInteger(idx)||idx<0)return;
+          const definition=definitions[garage.index];
+          if(!definition)return;
+          const need=getCalculatorRequirements(definition,part);
+          if(idx>=need)return;
+          // Всегда создаём плотный массив false/true. Это позволяет отмечать
+          // любые материалы в любом порядке, не создавая пропуски (sparse holes).
+          const sourceMarks=Array.isArray(garage.checks[partId])?garage.checks[partId]:[];
+          const marks=Array.from({length:need},(_,i)=>Boolean(sourceMarks[i]));
+          const next=!marks[idx];
+          marks[idx]=next;
+          garage.checks[partId]=marks;
           garage.installedCounts = garage.installedCounts || emptyPartMap(0);
           garage.installedCounts[partId] = Math.max(0, (Number(garage.installedCounts[partId]) || 0) + (next ? 1 : -1));
           if(next && Number(prog.calculatorWarehouse[partId]||0)>0) prog.calculatorWarehouse[partId]-=1;
