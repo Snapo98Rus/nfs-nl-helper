@@ -1521,6 +1521,7 @@
           const remainingToHunt = Math.max(0, neededToFarm - logged);
           const fixTot = Number(fixedTotal[part.id] || 0);
           const fixRec = Number(fixedReceived[part.id] || 0);
+          const fixRemaining = Math.max(0, fixTot - fixRec);
 
           return {
             part,
@@ -1530,7 +1531,8 @@
             stock,
             remainingToHunt,
             fixedTotal: fixTot,
-            fixedReceived: fixRec
+            fixedReceived: fixRec,
+            fixedRemaining: fixRemaining
           };
         });
 
@@ -1953,7 +1955,7 @@
       }
 
       function renderAuditView(car, prog, stats) {
-        const fixedList = stats.items.filter((it) => it.fixedTotal > 0);
+        const fixedList = stats.items.filter((it) => it.fixedRemaining > 0);
         const definitions = normalizeUpgradeDefinitions(car.upgradeDefinitions, car.upgradeStages);
         car.upgradeDefinitions = definitions;
         prog.calculatorGarage = normalizeCalculatorGarage(prog.calculatorGarage);
@@ -2053,7 +2055,7 @@
           <td class="px-3 py-3 text-center text-amber-300 tabular-nums">${summaryTotals.unaccounted}</td>
         </tr>`;
         return `
-          ${fixedList.length ? `<section class="bg-tg-card border border-tg-border rounded-2xl overflow-hidden"><button id="toggleDailyDropsBtn" type="button" aria-expanded="${state.dailyDropsExpanded}" class="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left"><span class="text-xs font-bold text-tg-muted">Фикс-награды из гонок (Будут заработаны)</span><span class="text-xs font-bold text-tg-accent">${state.dailyDropsExpanded?'Скрыть ▲':'Показать ▼'}</span></button>${state.dailyDropsExpanded?`<div class="px-3 pb-3 pt-1 border-t border-tg-border/70 grid grid-cols-2 sm:grid-cols-3 gap-1.5">${fixedList.map(it=>`<div class="bg-tg-bg/80 border border-tg-border/70 rounded-xl px-2.5 py-1.5 flex items-center justify-between text-xs"><span class="truncate text-slate-200">${escapeHtml(it.part.name)}</span><span class="font-extrabold text-sky-300 ml-1.5 shrink-0">${it.fixedTotal}</span></div>`).join('')}</div>`:''}</section>`:''}
+          ${fixedList.length ? `<section class="bg-tg-card border border-tg-border rounded-2xl overflow-hidden"><button id="toggleDailyDropsBtn" type="button" aria-expanded="${state.dailyDropsExpanded}" class="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left"><span class="text-xs font-bold text-tg-muted">Фикс-награды из гонок (Будут заработаны)</span><span class="text-xs font-bold text-tg-accent">${state.dailyDropsExpanded?'Скрыть ▲':'Показать ▼'}</span></button>${state.dailyDropsExpanded?`<div class="px-3 pb-3 pt-1 border-t border-tg-border/70 grid grid-cols-2 sm:grid-cols-3 gap-1.5">${fixedList.map(it=>`<div class="bg-tg-bg/80 border border-tg-border/70 rounded-xl px-2.5 py-1.5 flex items-center justify-between text-xs"><span class="truncate text-slate-200">${escapeHtml(it.part.name)}</span><span class="font-extrabold text-sky-300 ml-1.5 shrink-0">${it.fixedRemaining}</span></div>`).join('')}</div>`:''}</section>`:''}
           <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-3">
             <div><h1 class="text-base font-extrabold text-white">Гараж</h1><p class="text-[11px] text-tg-muted">Настройки апов принадлежат шаблону автомобиля. Прогресс и склад ведутся отдельно.</p></div>
             <div class="grid grid-cols-2 gap-1.5"><button type="button" data-audit-section="garage" class="audit-section-btn rounded-lg px-2 py-2 text-xs font-bold ${section==='garage'?'bg-tg-accent text-slate-950':'bg-tg-bg border border-tg-border text-slate-300'}">Установлено</button><button type="button" data-audit-section="warehouse" class="audit-section-btn rounded-lg px-2 py-2 text-xs font-bold ${section==='warehouse'?'bg-tg-accent text-slate-950':'bg-tg-bg border border-tg-border text-slate-300'}">Склад</button></div>
