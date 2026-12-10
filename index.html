@@ -79,21 +79,7 @@
               class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-tg-card border border-tg-border text-sky-300"
             ></span>
           </div>
-          <div class="flex items-center gap-1.5 mt-0.5">
-            <select
-              id="carSelect"
-              aria-label="Выбор машины"
-              class="w-full max-w-[210px] sm:max-w-xs bg-tg-card border border-tg-border text-white text-sm font-bold rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-tg-accent truncate"
-            ></select>
-            <button
-              id="openAddCarModalBtn"
-              type="button"
-              title="Добавить машину"
-              class="touch-btn shrink-0 bg-tg-card hover:bg-tg-cardHover border border-tg-border text-tg-accent font-bold text-xs px-2.5 py-1.5 rounded-xl"
-            >
-              + Авто
-            </button>
-          </div>
+
         </div>
       </div>
 
@@ -1388,6 +1374,8 @@
       let showZeroHuntItems = false;
       let progressActionsExpanded = false;
       let progressActionsCarId = null;
+      let eventActionMenuCarId = null;
+      let addEventMenuExpanded = false;
 
       function queuePlayerSuggestion(payload) {
         CloudStorage.submitTemplateSuggestion(payload)
@@ -1595,161 +1583,149 @@
           tgBadge.title = `${CURRENT_USER.name} (${TELEGRAM_USER_ID})`;
         }
 
-        const carSelect = document.getElementById('carSelect');
-        if (carSelect) {
-          carSelect.innerHTML = state.cars
-            .map((c) => `<option value="${escapeHtml(c.id)}" ${c.id === state.selectedCarId ? 'selected' : ''}>${escapeHtml(c.name)} (${c.days}д)</option>`)
-            .join('');
-        }
-
         const moderationBar = document.getElementById('carModerationBar');
-        if (moderationBar) {
-          const selectedCar = state.cars.find((c) => String(c.id) === String(state.selectedCarId));
-          if (!selectedCar) {
-            moderationBar.innerHTML = '';
-          } else {
-            if (progressActionsCarId !== String(selectedCar.id)) {
-              progressActionsExpanded = false;
-              progressActionsCarId = String(selectedCar.id);
-            }
-            const isPersonal = selectedCar.isPersonal === true;
-            const status = selectedCar.moderationStatus || (isPersonal ? 'draft' : 'approved');
-            const statusInfo = status === 'pending'
-              ? ['На модерации', 'bg-amber-500/15 text-amber-200 border-amber-400/30']
-              : status === 'rejected'
-                ? ['Отклонена', 'bg-rose-500/15 text-rose-200 border-rose-400/30']
-                : isPersonal
-                  ? ['Личная · не шаблон', 'bg-slate-500/15 text-slate-200 border-slate-400/30']
-                  : ['Общий шаблон', 'bg-emerald-500/15 text-emerald-200 border-emerald-400/30'];
-            moderationBar.innerHTML = `
-              <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-tg-card border border-tg-border px-3 py-2">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="text-[11px] font-bold rounded-lg border px-2 py-1 ${statusInfo[1]}">${statusInfo[0]}</span>
-                  <button id="toggleProgressActionsBtn" type="button" aria-expanded="${progressActionsExpanded}" class="touch-btn px-2.5 py-1.5 rounded-lg bg-tg-bg border border-tg-border text-tg-muted text-[11px] font-bold">${progressActionsExpanded ? 'Скрыть действия ▲' : 'Действия с прогрессом ▼'}</button>
-                  <div class="${progressActionsExpanded ? 'flex' : 'hidden'} items-center gap-1.5" id="progressActionsPanel">
-                    <button id="completeCarProgressBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 text-[11px] font-bold">Выполнено</button>
-                    <button id="resetCarProgressBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-400/25 text-rose-200 text-[11px] font-bold">Обнулить</button>
-                  </div>
-                </div>
-                <div class="flex items-center gap-1.5">
-                  ${isPersonal && status !== 'pending' ? `<button id="submitCarModerationBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-sky-500/15 border border-sky-400/30 text-sky-200 text-[11px] font-bold">${status === 'rejected' ? 'Отправить повторно' : 'На модерацию'}</button>` : ''}
-                  ${isPersonal ? '<button id="deletePersonalCarBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-400/25 text-rose-200 text-[11px] font-bold">Удалить</button>' : ''}
-                </div>
-              </div>`;
-            const toggleProgressActionsBtn = document.getElementById('toggleProgressActionsBtn');
-            if (toggleProgressActionsBtn) toggleProgressActionsBtn.addEventListener('click', () => {
-              progressActionsExpanded = !progressActionsExpanded;
-              renderView();
-            });
-            const completeProgressBtn = document.getElementById('completeCarProgressBtn');
-            if (completeProgressBtn) completeProgressBtn.addEventListener('click', () => {
-              const carProgress = state.progressByCar[selectedCar.id] || (state.progressByCar[selectedCar.id] = createEmptyCarProgress(selectedCar));
-              const starKey = String(carProgress.targetStars || selectedCar.targetStars || 4);
-              const goals = clonePartMap((selectedCar.requirementsByStars && selectedCar.requirementsByStars[starKey]) || {}, 0);
-              carProgress.loggedParts = clonePartMap(goals, 0);
-              carProgress.checkedConversions = {};
-              PARTS_CATALOG.filter((part) => part.tier === 3 && Number(goals[part.id] || 0) > 0).forEach((part) => { carProgress.checkedConversions[part.id] = true; });
-              state.editedCarIds = (state.editedCarIds || []).filter((id) => String(id) !== String(selectedCar.id));
-              progressActionsExpanded = false;
-              pushHistory(carProgress, 'Прогресс события отмечен выполненным (100%)');
-              scheduleSave();
-              renderView();
-              showToast('Событие отмечено выполненным');
-            });
-            const resetProgressBtn = document.getElementById('resetCarProgressBtn');
-            if (resetProgressBtn) resetProgressBtn.addEventListener('click', () => {
-              if (!window.confirm(`Обнулить прогресс события «${selectedCar.name}»?`)) return;
-              const carProgress = state.progressByCar[selectedCar.id] || (state.progressByCar[selectedCar.id] = createEmptyCarProgress(selectedCar));
-              carProgress.loggedParts = emptyPartMap(0);
-              carProgress.checkedConversions = {};
-              carProgress.completedDays = {};
-              carProgress.completedSubEvents = {};
-              state.editedCarIds = (state.editedCarIds || []).filter((id) => String(id) !== String(selectedCar.id));
-              progressActionsExpanded = false;
-              pushHistory(carProgress, 'Прогресс события обнулён (0%)');
-              scheduleSave();
-              renderView();
-              showToast('Прогресс события обнулён');
-            });
-            const submitBtn = document.getElementById('submitCarModerationBtn');
-            if (submitBtn) submitBtn.addEventListener('click', async () => {
-              submitBtn.disabled = true;
-              submitBtn.textContent = 'Отправка...';
-              try {
-                await CloudStorage.submitNewCarSuggestion(selectedCar);
-                selectedCar.moderationStatus = 'pending';
-                scheduleSave();
-                renderView();
-                showToast('Заявка отправлена на модерацию');
-              } catch (err) {
-                submitBtn.disabled = false;
-                submitBtn.textContent = 'Повторить отправку';
-                window.alert(err.message || 'Не удалось отправить заявку');
-              }
-            });
-            const deleteBtn = document.getElementById('deletePersonalCarBtn');
-            if (deleteBtn) deleteBtn.addEventListener('click', async () => {
-              if (!window.confirm(`Удалить личную машину «${selectedCar.name}» и её прогресс?`)) return;
-              deleteBtn.disabled = true;
-              try {
-                if (selectedCar.moderationStatus === 'pending') {
-                  await CloudStorage.removePendingCarSuggestion(selectedCar.id);
-                }
-                state.cars = state.cars.filter((c) => String(c.id) !== String(selectedCar.id));
-                delete state.progressByCar[selectedCar.id];
-                state.editedCarIds = (state.editedCarIds || []).filter((id) => String(id) !== String(selectedCar.id));
-                if (!state.cars.length) {
-                  const fallback = createInitialCars()[0];
-                  state.cars = [fallback];
-                  state.progressByCar[fallback.id] = createEmptyCarProgress(fallback);
-                }
-                state.selectedCarId = state.cars[0].id;
-                scheduleSave();
-                renderView();
-                showToast('Личная машина удалена');
-              } catch (err) {
-                deleteBtn.disabled = false;
-                window.alert(err.message || 'Не удалось удалить машину');
-              }
-            });
-          }
-        }
-
+        if (moderationBar) moderationBar.innerHTML = '';
 
         const campaignsBar = document.getElementById('editedCampaignsBar');
         if (campaignsBar) {
-          const editedCars = state.editedCarIds
-            .map((id) => state.cars.find((c) => c.id === id))
+          const editedCars = (state.editedCarIds || [])
+            .map((id) => state.cars.find((c) => String(c.id) === String(id)))
             .filter(Boolean);
+          const selectedCar = state.cars.find((c) => String(c.id) === String(state.selectedCarId));
+          const availableCars = state.cars.slice();
+          if (eventActionMenuCarId && !editedCars.some((c) => String(c.id) === String(eventActionMenuCarId))) eventActionMenuCarId = null;
 
-          if (editedCars.length <= 1) {
-            campaignsBar.innerHTML = '';
-          } else {
-            campaignsBar.innerHTML = `
-              <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                <span class="text-[10px] uppercase tracking-wider text-tg-muted font-bold shrink-0">Мои события:</span>
+          campaignsBar.innerHTML = `
+            <section class="rounded-2xl bg-tg-card border border-tg-border p-2.5 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <div class="text-xs font-extrabold uppercase tracking-wider text-tg-muted">Мои события</div>
+                <span class="text-[10px] text-tg-muted">${editedCars.length} начато</span>
+              </div>
+              <div class="flex flex-wrap items-start gap-2">
                 ${editedCars.map((c) => {
-                  const isActive = c.id === state.selectedCarId;
                   const p = state.progressByCar[c.id] || createEmptyCarProgress(c);
                   const st = computeEventStats(c, p);
+                  const isActive = String(c.id) === String(state.selectedCarId);
+                  const status = c.moderationStatus || (c.isPersonal === true ? 'draft' : 'approved');
+                  const isCommon = c.isPersonal !== true && status === 'approved';
+                  const menuOpen = String(eventActionMenuCarId) === String(c.id);
                   return `
-                    <button
-                      type="button"
-                      data-switch-car="${escapeHtml(c.id)}"
-                      class="switch-car-chip touch-btn shrink-0 px-2.5 py-1 rounded-xl text-xs font-bold border flex items-center gap-1.5 ${
-                        isActive
-                          ? 'bg-tg-accent text-slate-950 border-tg-accent'
-                          : 'bg-tg-card text-slate-200 border-tg-border hover:bg-tg-cardHover'
-                      }"
-                    >
-                      <span class="truncate max-w-[130px]">${escapeHtml(c.name)}</span>
-                      <span class="text-[10px] font-extrabold ${isActive ? 'text-slate-900' : 'text-sky-300'}">${st.progressPercent}%</span>
-                    </button>
-                  `;
+                    <div class="relative flex min-w-0 max-w-full items-stretch rounded-xl border ${isActive ? 'border-sky-400 bg-sky-500/10' : 'border-tg-border bg-tg-bg'}">
+                      <button type="button" data-select-event="${escapeHtml(c.id)}" class="switch-car-chip touch-btn min-w-0 flex items-center gap-2 px-3 py-2 text-left">
+                        <span class="truncate max-w-[155px] text-xs font-bold ${isActive ? 'text-sky-200' : 'text-white'}">${escapeHtml(c.name)}</span>
+                        <span class="shrink-0 rounded-lg px-1.5 py-0.5 text-[11px] font-extrabold ${st.progressPercent >= 100 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-sky-500/15 text-sky-200'}">${st.progressPercent}%</span>
+                      </button>
+                      <button type="button" data-toggle-event-menu="${escapeHtml(c.id)}" aria-label="Действия события ${escapeHtml(c.name)}" aria-expanded="${menuOpen}" class="touch-btn shrink-0 border-l ${isActive ? 'border-sky-400/40 text-sky-200' : 'border-tg-border text-tg-muted'} px-3 text-sm font-extrabold">${menuOpen ? '▴' : '▾'}</button>
+                      ${menuOpen ? `
+                        <div class="absolute right-0 top-full z-40 mt-1 w-52 rounded-xl border border-tg-border bg-slate-900 p-2 shadow-2xl space-y-1">
+                          <div class="rounded-lg px-2.5 py-2 text-[11px] font-bold ${isCommon ? 'bg-emerald-500/10 text-emerald-200' : 'bg-slate-700/50 text-slate-200'}">${isCommon ? '✓ Общий шаблон' : status === 'pending' ? 'На модерации' : status === 'rejected' ? 'Отклонено' : 'Личное событие · не общий шаблон'}</div>
+                          <button type="button" data-event-complete="${escapeHtml(c.id)}" class="w-full rounded-lg bg-emerald-500/10 px-2.5 py-2 text-left text-xs font-bold text-emerald-200 hover:bg-emerald-500/20">Выполнено</button>
+                          <button type="button" data-event-reset="${escapeHtml(c.id)}" class="w-full rounded-lg bg-rose-500/10 px-2.5 py-2 text-left text-xs font-bold text-rose-200 hover:bg-rose-500/20">Обнулить</button>
+                          ${c.isPersonal === true && status !== 'pending' ? `<button type="button" data-event-submit="${escapeHtml(c.id)}" class="w-full rounded-lg bg-sky-500/10 px-2.5 py-2 text-left text-xs font-bold text-sky-200">${status === 'rejected' ? 'Отправить повторно' : 'На модерацию'}</button>` : ''}
+                          ${c.isPersonal === true ? `<button type="button" data-event-delete="${escapeHtml(c.id)}" class="w-full rounded-lg px-2.5 py-2 text-left text-xs font-bold text-rose-300 hover:bg-rose-500/10">Удалить событие</button>` : ''}
+                        </div>` : ''}
+                    </div>`;
                 }).join('')}
+                <div class="relative min-w-[150px] flex-1 max-w-[230px]">
+                  <button type="button" id="toggleAddEventMenuBtn" aria-expanded="${addEventMenuExpanded}" class="touch-btn w-full flex items-center justify-between gap-2 rounded-xl border border-dashed border-sky-400/50 bg-sky-500/10 px-3 py-2 text-xs font-extrabold text-sky-200 hover:bg-sky-500/15">
+                    <span>Добавить событие</span><span>${addEventMenuExpanded ? '▴' : '▾'}</span>
+                  </button>
+                  ${addEventMenuExpanded ? `
+                    <div class="absolute left-0 right-0 top-full z-40 mt-1 max-h-64 overflow-y-auto rounded-xl border border-tg-border bg-slate-900 p-1.5 shadow-2xl">
+                      <div class="px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-tg-muted">Существующие события</div>
+                      ${availableCars.map((c) => `<button type="button" data-select-event="${escapeHtml(c.id)}" class="w-full rounded-lg px-2.5 py-2 text-left text-xs font-semibold ${String(c.id) === String(state.selectedCarId) ? 'bg-sky-500/15 text-sky-200' : 'text-slate-200 hover:bg-slate-700'}">${escapeHtml(c.name)} <span class="text-[10px] text-tg-muted">· ${c.days} дн.</span></button>`).join('')}
+                      <div class="my-1 border-t border-tg-border"></div>
+                      <button type="button" id="addEventFromMenuBtn" class="w-full rounded-lg px-2.5 py-2 text-left text-xs font-extrabold text-sky-200 hover:bg-sky-500/10">＋ Добавить событие</button>
+                    </div>` : ''}
+                </div>
               </div>
-            `;
-          }
+              ${editedCars.length === 0 ? '<div class="rounded-xl border border-dashed border-tg-border px-3 py-2 text-[11px] text-tg-muted">Начатых событий пока нет. Выберите событие из списка или добавьте новое.</div>' : ''}
+            </section>`;
+
+          campaignsBar.querySelectorAll('[data-select-event]').forEach((btn) => btn.addEventListener('click', () => {
+            const targetId = btn.getAttribute('data-select-event');
+            if (!targetId) return;
+            state.selectedCarId = targetId;
+            pendingParsedGuide = null;
+            addEventMenuExpanded = false;
+            eventActionMenuCarId = null;
+            scheduleSave();
+            renderView();
+          }));
+          campaignsBar.querySelectorAll('[data-toggle-event-menu]').forEach((btn) => btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const id = btn.getAttribute('data-toggle-event-menu');
+            eventActionMenuCarId = String(eventActionMenuCarId) === String(id) ? null : id;
+            addEventMenuExpanded = false;
+            renderView();
+          }));
+          const toggleAddEventBtn = document.getElementById('toggleAddEventMenuBtn');
+          if (toggleAddEventBtn) toggleAddEventBtn.addEventListener('click', () => {
+            addEventMenuExpanded = !addEventMenuExpanded;
+            eventActionMenuCarId = null;
+            renderView();
+          });
+          const addEventBtn = document.getElementById('addEventFromMenuBtn');
+          if (addEventBtn) addEventBtn.addEventListener('click', () => {
+            addEventMenuExpanded = false;
+            openAddCarModal();
+          });
+
+          campaignsBar.querySelectorAll('[data-event-complete]').forEach((btn) => btn.addEventListener('click', () => {
+            const id = btn.getAttribute('data-event-complete');
+            const car = state.cars.find((c) => String(c.id) === String(id));
+            if (!car) return;
+            const carProgress = state.progressByCar[id] || (state.progressByCar[id] = createEmptyCarProgress(car));
+            const starKey = String(carProgress.targetStars || car.targetStars || 4);
+            const goals = clonePartMap((car.requirementsByStars && car.requirementsByStars[starKey]) || {}, 0);
+            carProgress.loggedParts = clonePartMap(goals, 0);
+            carProgress.checkedConversions = {};
+            PARTS_CATALOG.filter((part) => part.tier === 3 && Number(goals[part.id] || 0) > 0).forEach((part) => { carProgress.checkedConversions[part.id] = true; });
+            state.editedCarIds = (state.editedCarIds || []).filter((x) => String(x) !== String(id));
+            eventActionMenuCarId = null;
+            pushHistory(carProgress, 'Прогресс события отмечен выполненным (100%)');
+            scheduleSave(); renderView(); showToast('Событие отмечено выполненным');
+          }));
+          campaignsBar.querySelectorAll('[data-event-reset]').forEach((btn) => btn.addEventListener('click', () => {
+            const id = btn.getAttribute('data-event-reset');
+            const car = state.cars.find((c) => String(c.id) === String(id));
+            if (!car || !window.confirm(`Обнулить прогресс события «${car.name}»?`)) return;
+            const carProgress = state.progressByCar[id] || (state.progressByCar[id] = createEmptyCarProgress(car));
+            carProgress.loggedParts = emptyPartMap(0);
+            carProgress.checkedConversions = {};
+            carProgress.completedDays = {};
+            carProgress.completedSubEvents = {};
+            state.editedCarIds = (state.editedCarIds || []).filter((x) => String(x) !== String(id));
+            eventActionMenuCarId = null;
+            pushHistory(carProgress, 'Прогресс события обнулён (0%)');
+            scheduleSave(); renderView(); showToast('Прогресс события обнулён');
+          }));
+          campaignsBar.querySelectorAll('[data-event-submit]').forEach((btn) => btn.addEventListener('click', async () => {
+            const id = btn.getAttribute('data-event-submit');
+            const car = state.cars.find((c) => String(c.id) === String(id));
+            if (!car) return;
+            btn.disabled = true; btn.textContent = 'Отправка...';
+            try {
+              await CloudStorage.submitNewCarSuggestion(car);
+              car.moderationStatus = 'pending'; eventActionMenuCarId = null;
+              scheduleSave(); renderView(); showToast('Заявка отправлена на модерацию');
+            } catch (err) { btn.disabled = false; btn.textContent = 'Повторить отправку'; window.alert(err.message || 'Не удалось отправить заявку'); }
+          }));
+          campaignsBar.querySelectorAll('[data-event-delete]').forEach((btn) => btn.addEventListener('click', async () => {
+            const id = btn.getAttribute('data-event-delete');
+            const car = state.cars.find((c) => String(c.id) === String(id));
+            if (!car || !window.confirm(`Удалить личную машину «${car.name}» и её прогресс?`)) return;
+            btn.disabled = true;
+            try {
+              if (car.moderationStatus === 'pending') await CloudStorage.removePendingCarSuggestion(car.id);
+              state.cars = state.cars.filter((c) => String(c.id) !== String(id));
+              delete state.progressByCar[id];
+              state.editedCarIds = (state.editedCarIds || []).filter((x) => String(x) !== String(id));
+              if (!state.cars.length) { const fallback = createInitialCars()[0]; state.cars = [fallback]; state.progressByCar[fallback.id] = createEmptyCarProgress(fallback); }
+              if (String(state.selectedCarId) === String(id)) state.selectedCarId = state.cars[0].id;
+              eventActionMenuCarId = null; scheduleSave(); renderView(); showToast('Личное событие удалено');
+            } catch (err) { btn.disabled = false; window.alert(err.message || 'Не удалось удалить событие'); }
+          }));
         }
 
         document.querySelectorAll('.nav-tab-btn').forEach((btn) => {
@@ -2015,8 +1991,11 @@
             return marks.filter(Boolean).length >= need;
           });
           return `<article class="rounded-xl border border-tg-border bg-tg-bg/80 p-2.5 space-y-2 min-w-0">
-            <div class="flex items-start justify-between gap-1.5">
-              <b class="text-xs font-extrabold" style="color:${current ? escapeHtml(current.color) : '#94a3b8'}">${escapeHtml(sys.name)}</b>
+            <div class="flex items-start justify-between gap-1.5 flex-wrap">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <b class="text-xs font-extrabold" style="color:${current ? escapeHtml(current.color) : '#94a3b8'}">${escapeHtml(sys.name)}</b>
+                ${current ? `<button type="button" data-garage-check-all="${sys.key}" ${ready?'disabled':''} title="Отметить все материалы для этой детали" class="shrink-0 rounded-md px-2 py-1 text-[9px] leading-tight font-extrabold ${ready?'bg-tg-card border border-tg-border text-tg-muted opacity-50':'bg-emerald-500/10 border border-emerald-400/40 text-emerald-300'}">Проставить все</button>` : ''}
+              </div>
               <span class="text-[9px] leading-tight text-right font-bold max-w-[58%]" style="color:${current ? escapeHtml(current.color) : '#94a3b8'}">${current ? `${escapeHtml(current.name || `Ап №${progress.index+1}`)} ${escapeHtml(current.stars)}` : 'Не настроено'}</span>
             </div>
             ${current ? parts.map((part) => {
@@ -2034,19 +2013,83 @@
           </article>`;
         }).join('');
         const stockHtml = PARTS_CATALOG.map((part) => `<div class="bg-tg-bg/80 border border-tg-border/70 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 min-w-0"><span class="truncate text-[10px] text-slate-200">${escapeHtml(part.name)}</span><div class="flex items-center gap-2 shrink-0"><button type="button" data-calculator-stock="${part.id}" data-delta="-1" aria-label="Уменьшить ${escapeHtml(part.name)}" class="w-6 h-6 rounded-md bg-tg-card border border-tg-border text-white text-xs">−</button><b class="w-6 text-center text-xs font-extrabold text-sky-300 tabular-nums">${prog.calculatorWarehouse[part.id]||0}</b><button type="button" data-calculator-stock="${part.id}" data-delta="1" aria-label="Увеличить ${escapeHtml(part.name)}" class="w-6 h-6 rounded-md bg-tg-card border border-tg-border text-white text-xs">+</button></div></div>`).join('');
-        const installedHtml = PARTS_CATALOG.map((part) => `<div class="flex items-center justify-between gap-2 rounded-lg bg-tg-bg border border-tg-border px-2 py-1.5"><span class="text-[10px] text-slate-200">${escapeHtml(part.name)}</span><div class="flex items-center gap-2"><b class="text-xs text-emerald-300" title="Всего установлено">${installed[part.id] || 0}</b><b class="text-xs text-sky-300" title="На складе">${prog.calculatorWarehouse[part.id] || 0}</b></div></div>`).join('');
         const installedTotal = Object.values(installed).reduce((a,b)=>a+b,0);
         const warehouseTotal = Object.values(prog.calculatorWarehouse).reduce((a,b)=>a+b,0);
+        const statsByPart = Object.fromEntries(stats.items.map((item) => [item.part.id, item]));
+        const garageBreakdownExpanded = Boolean(state.summaryGarageExpanded);
+        const calculationsBreakdownExpanded = Boolean(state.summaryCalculationsExpanded);
+        const summaryTotals = { installed: 0, stock: 0, fixed: 0, logged: 0, inGarage: 0, calculated: 0, unaccounted: 0 };
+        const summaryRowsHtml = PARTS_CATALOG.map((part) => {
+          const item = statsByPart[part.id] || {};
+          const installedCount = Number(installed[part.id] || 0);
+          const stockCount = Number(prog.calculatorWarehouse[part.id] || 0);
+          const fixedCount = Number(item.fixedReceived || 0);
+          const loggedCount = Number(item.logged || 0);
+          const inGarageCount = installedCount + stockCount;
+          const calculatedCount = fixedCount + loggedCount;
+          const unaccountedCount = inGarageCount - calculatedCount;
+          summaryTotals.installed += installedCount;
+          summaryTotals.stock += stockCount;
+          summaryTotals.fixed += fixedCount;
+          summaryTotals.logged += loggedCount;
+          summaryTotals.inGarage += inGarageCount;
+          summaryTotals.calculated += calculatedCount;
+          summaryTotals.unaccounted += unaccountedCount;
+          return `<tr class="border-t border-tg-border/70">
+            <td class="px-3 py-3 text-left text-slate-200 whitespace-nowrap">${escapeHtml(part.name)}</td>
+            ${garageBreakdownExpanded ? `<td class="px-3 py-3 text-center font-bold text-emerald-300 tabular-nums">${installedCount}</td><td class="px-3 py-3 text-center font-bold text-sky-300 tabular-nums">${stockCount}</td>` : ''}
+            <td class="px-3 py-3 text-center font-extrabold text-white tabular-nums">${inGarageCount}</td>
+            ${calculationsBreakdownExpanded ? `<td class="px-3 py-3 text-center text-slate-200 tabular-nums" title="Получено ${fixedCount} из ${Number(item.fixedTotal || 0)} фиксированных наград">${fixedCount}</td><td class="px-3 py-3 text-center text-slate-200 tabular-nums">${loggedCount}</td>` : ''}
+            <td class="px-3 py-3 text-center font-bold text-white tabular-nums">${calculatedCount}</td>
+            <td class="px-3 py-3 text-center font-extrabold tabular-nums ${unaccountedCount===0?'text-emerald-300':unaccountedCount>0?'text-amber-300':'text-rose-300'}">${unaccountedCount}</td>
+          </tr>`;
+        }).join('');
+        const summaryTotalRow = `<tr class="border-t-2 border-tg-border bg-tg-bg/80 font-extrabold">
+          <td class="px-3 py-3 text-left text-white">Всего</td>
+          ${garageBreakdownExpanded ? `<td class="px-3 py-3 text-center text-emerald-300 tabular-nums">${summaryTotals.installed}</td><td class="px-3 py-3 text-center text-sky-300 tabular-nums">${summaryTotals.stock}</td>` : ''}
+          <td class="px-3 py-3 text-center text-white tabular-nums">${summaryTotals.inGarage}</td>
+          ${calculationsBreakdownExpanded ? `<td class="px-3 py-3 text-center text-white tabular-nums">${summaryTotals.fixed}</td><td class="px-3 py-3 text-center text-white tabular-nums">${summaryTotals.logged}</td>` : ''}
+          <td class="px-3 py-3 text-center text-white tabular-nums">${summaryTotals.calculated}</td>
+          <td class="px-3 py-3 text-center text-amber-300 tabular-nums">${summaryTotals.unaccounted}</td>
+        </tr>`;
         return `
-          ${fixedList.length ? `<section class="bg-tg-card border border-tg-border rounded-2xl overflow-hidden"><button id="toggleDailyDropsBtn" type="button" aria-expanded="${state.dailyDropsExpanded}" class="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left"><span class="text-xs font-bold text-tg-muted">Фикс-награды из гонок (для сверки и добивания пропусков)</span><span class="text-xs font-bold text-tg-accent">${state.dailyDropsExpanded?'Скрыть ▲':'Показать ▼'}</span></button>${state.dailyDropsExpanded?`<div class="px-3 pb-3 pt-1 border-t border-tg-border/70 grid grid-cols-2 sm:grid-cols-3 gap-1.5">${fixedList.map(it=>`<div class="bg-tg-bg/80 border border-tg-border/70 rounded-xl px-2.5 py-1.5 flex items-center justify-between text-xs"><span class="truncate text-slate-200">${escapeHtml(it.part.name)}</span><span class="font-extrabold text-sky-300 ml-1.5 shrink-0">${it.fixedReceived}/${it.fixedTotal}</span></div>`).join('')}</div>`:''}</section>`:''}
+          ${fixedList.length ? `<section class="bg-tg-card border border-tg-border rounded-2xl overflow-hidden"><button id="toggleDailyDropsBtn" type="button" aria-expanded="${state.dailyDropsExpanded}" class="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left"><span class="text-xs font-bold text-tg-muted">Фикс-награды из гонок (Будут заработаны)</span><span class="text-xs font-bold text-tg-accent">${state.dailyDropsExpanded?'Скрыть ▲':'Показать ▼'}</span></button>${state.dailyDropsExpanded?`<div class="px-3 pb-3 pt-1 border-t border-tg-border/70 grid grid-cols-2 sm:grid-cols-3 gap-1.5">${fixedList.map(it=>`<div class="bg-tg-bg/80 border border-tg-border/70 rounded-xl px-2.5 py-1.5 flex items-center justify-between text-xs"><span class="truncate text-slate-200">${escapeHtml(it.part.name)}</span><span class="font-extrabold text-sky-300 ml-1.5 shrink-0">${it.fixedTotal}</span></div>`).join('')}</div>`:''}</section>`:''}
           <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-3">
-            <div><h1 class="text-base font-extrabold text-white">Калькулятор апгрейда</h1><p class="text-[11px] text-tg-muted">Настройки апов принадлежат шаблону автомобиля. Прогресс и склад ведутся отдельно.</p></div>
-            <div class="grid grid-cols-2 gap-1.5"><button type="button" data-audit-section="garage" class="audit-section-btn rounded-lg px-2 py-2 text-xs font-bold ${section==='garage'?'bg-tg-accent text-slate-950':'bg-tg-bg border border-tg-border text-slate-300'}">Гараж</button><button type="button" data-audit-section="warehouse" class="audit-section-btn rounded-lg px-2 py-2 text-xs font-bold ${section==='warehouse'?'bg-tg-accent text-slate-950':'bg-tg-bg border border-tg-border text-slate-300'}">Склад</button></div>
+            <div><h1 class="text-base font-extrabold text-white">Гараж</h1><p class="text-[11px] text-tg-muted">Настройки апов принадлежат шаблону автомобиля. Прогресс и склад ведутся отдельно.</p></div>
+            <div class="grid grid-cols-2 gap-1.5"><button type="button" data-audit-section="garage" class="audit-section-btn rounded-lg px-2 py-2 text-xs font-bold ${section==='garage'?'bg-tg-accent text-slate-950':'bg-tg-bg border border-tg-border text-slate-300'}">Установлено</button><button type="button" data-audit-section="warehouse" class="audit-section-btn rounded-lg px-2 py-2 text-xs font-bold ${section==='warehouse'?'bg-tg-accent text-slate-950':'bg-tg-bg border border-tg-border text-slate-300'}">Склад</button></div>
             ${section==='settings'?`<div class="space-y-2"><p class="text-[10px] text-tg-muted">Единый порядок апов для двигателя, турбо, трансмиссии, колёс, ЭБУ и нитро. Нормы одинаковы для всех шести узлов.</p>${settingsHtml}<button id="addUpgradeDefinitionBtn" type="button" class="w-full rounded-xl border border-dashed border-tg-accent/60 bg-tg-bg px-3 py-2.5 text-xs font-bold text-tg-accent">＋ Добавить следующий ап</button></div>`:''}
             ${section==='garage'?`<div class="space-y-2"><div class="flex items-center justify-between gap-2"><div class="text-[10px] text-tg-muted">Установлено: <b class="text-emerald-300">${installedTotal}</b> <span class="text-sky-300 ml-1" title="Количество на складе">(${warehouseTotal} на складе)</span></div><button type="button" data-audit-section="settings" class="audit-section-btn text-[10px] font-semibold text-tg-accent underline underline-offset-2 whitespace-nowrap">Настройка апов</button></div><div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">${garageHtml}</div><p class="text-[9px] text-tg-muted">Отметка списывает 1 материал со склада, если он есть. Снятие отметки склад не пополняет.</p></div>`:''}
             ${section==='warehouse'?`<div class="space-y-2"><div class="flex items-center justify-between gap-2"><p class="text-[10px] text-tg-muted">Материалы калькулятора</p><span class="text-[9px] text-tg-muted">Отдельно от добычи</span></div><div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">${stockHtml}</div></div>`:''}
           </section>
-          ${section==='garage'?`<details class="rounded-lg border border-tg-border/70 bg-tg-card/80"><summary class="cursor-pointer px-3 py-2.5 text-[10px] font-bold text-tg-muted">Итого установлено по материалам <span class="text-emerald-300 ml-1">${installedTotal}</span> <span class="text-sky-300 ml-1">· склад ${warehouseTotal}</span></summary><div class="grid grid-cols-2 sm:grid-cols-3 gap-1 p-2">${installedHtml}</div></details>`:''}`;
+          <section class="bg-tg-card border border-tg-border rounded-2xl overflow-hidden">
+            <div class="px-3 py-2.5 border-b border-tg-border flex items-center justify-between gap-2">
+              <h2 class="text-sm font-extrabold text-white">Итого</h2>
+              <span class="text-[10px] text-tg-muted whitespace-nowrap">${summaryTotals.inGarage} в гараже · ${summaryTotals.calculated} по расчётам</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full min-w-[560px] text-xs sm:text-sm border-collapse">
+                <thead class="bg-tg-bg/90 text-tg-muted">
+                  <tr>
+                    <th rowspan="2" class="px-3 py-3 text-left font-extrabold">Наименование</th>
+                    <th colspan="${garageBreakdownExpanded ? 3 : 1}" class="px-3 py-2 text-center font-extrabold">
+                      <button type="button" data-summary-toggle="garage" aria-expanded="${garageBreakdownExpanded}" class="inline-flex items-center justify-center gap-2 text-white hover:text-tg-accent">В гараже <span class="text-tg-accent">${garageBreakdownExpanded ? '−' : '+'}</span></button>
+                    </th>
+                    <th colspan="${calculationsBreakdownExpanded ? 3 : 1}" class="px-3 py-2 text-center font-extrabold">
+                      <button type="button" data-summary-toggle="calculations" aria-expanded="${calculationsBreakdownExpanded}" class="inline-flex items-center justify-center gap-2 text-white hover:text-tg-accent">Расчёты <span class="text-tg-accent">${calculationsBreakdownExpanded ? '−' : '+'}</span></button>
+                    </th>
+                    <th rowspan="2" class="px-3 py-3 text-center font-extrabold">Неучтено</th>
+                  </tr>
+                  <tr>
+                    ${garageBreakdownExpanded ? '<th class="px-3 py-2 text-center font-bold text-emerald-300">Установлено</th><th class="px-3 py-2 text-center font-bold text-sky-300">Склад</th>' : ''}
+                    <th class="px-3 py-2 text-center font-extrabold text-white">Итого</th>
+                    ${calculationsBreakdownExpanded ? '<th class="px-3 py-2 text-center font-bold">Фикс</th><th class="px-3 py-2 text-center font-bold">Добыто</th>' : ''}
+                    <th class="px-3 py-2 text-center font-extrabold text-white">Итого</th>
+                  </tr>
+                </thead>
+                <tbody>${summaryRowsHtml}${summaryTotalRow}</tbody>
+              </table>
+            </div>
+          </section>`;
       }
 
       // =========================================================================
@@ -2543,17 +2586,6 @@
           bindGuideEvents(car, prog);
         }
 
-        document.querySelectorAll('.switch-car-chip').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const targetId = btn.getAttribute('data-switch-car');
-            if (targetId && targetId !== state.selectedCarId) {
-              state.selectedCarId = targetId;
-              pendingParsedGuide = null;
-              scheduleSave();
-              renderView();
-            }
-          });
-        });
       }
 
       function bindHuntEvents(car, prog) {
@@ -2680,6 +2712,11 @@
       }
 
       function bindAuditEvents(car, prog) {
+        document.querySelectorAll('[data-summary-toggle]').forEach((btn) => btn.addEventListener('click', () => {
+          if (btn.dataset.summaryToggle === 'garage') state.summaryGarageExpanded = !state.summaryGarageExpanded;
+          if (btn.dataset.summaryToggle === 'calculations') state.summaryCalculationsExpanded = !state.summaryCalculationsExpanded;
+          renderView();
+        }));
         const toggleDailyBtn = document.getElementById('toggleDailyDropsBtn');
         if (toggleDailyBtn) toggleDailyBtn.addEventListener('click', () => { state.dailyDropsExpanded = !state.dailyDropsExpanded; scheduleSave(); renderView(); });
         document.querySelectorAll('.audit-section-btn').forEach((btn) => btn.addEventListener('click', () => { state.auditSection = btn.dataset.auditSection; scheduleSave(); renderView(); }));
@@ -2709,6 +2746,35 @@
         document.querySelectorAll('[data-calculator-stock]').forEach((btn) => btn.addEventListener('click', () => {
           const id=btn.dataset.calculatorStock, delta=Number(btn.dataset.delta)||0; if(!PARTS_BY_ID[id]||!delta)return;
           prog.calculatorWarehouse[id]=Math.max(0,Math.min(9999,(Number(prog.calculatorWarehouse[id])||0)+delta)); markCarEdited(car.id); scheduleSave(); renderView();
+        }));
+        document.querySelectorAll('[data-garage-check-all]').forEach((btn) => btn.addEventListener('click', () => {
+          const systemKey = btn.dataset.garageCheckAll;
+          const garage = prog.calculatorGarage[systemKey];
+          const definition = garage && definitions[garage.index];
+          if (!garage || !definition) return;
+          let newlyInstalled = 0;
+          for (const part of PARTS_CATALOG.filter((item) => item.system === systemKey)) {
+            const need = getCalculatorRequirements(definition, part);
+            if (need <= 0) continue;
+            const sourceMarks = Array.isArray(garage.checks[part.id]) ? garage.checks[part.id] : [];
+            const marks = Array.from({length: need}, (_, i) => Boolean(sourceMarks[i]));
+            const missing = marks.filter((checked) => !checked).length;
+            if (!missing) {
+              garage.checks[part.id] = marks;
+              continue;
+            }
+            marks.fill(true);
+            garage.checks[part.id] = marks;
+            garage.installedCounts = garage.installedCounts || emptyPartMap(0);
+            garage.installedCounts[part.id] = Math.max(0, (Number(garage.installedCounts[part.id]) || 0) + missing);
+            prog.calculatorWarehouse[part.id] = Math.max(0, (Number(prog.calculatorWarehouse[part.id]) || 0) - missing);
+            newlyInstalled += missing;
+          }
+          if (!newlyInstalled) return;
+          markCarEdited(car.id);
+          scheduleSave();
+          renderView();
+          showToast(`${SYSTEMS_BY_KEY[systemKey].name}: отмечены все материалы`);
         }));
         document.querySelectorAll('[data-garage-check]').forEach((btn) => btn.addEventListener('click', () => {
           const [systemKey,partId,indexRaw]=btn.dataset.garageCheck.split(':');
@@ -3081,16 +3147,6 @@
       }
 
       function setupGlobalListeners() {
-        const carSelect = document.getElementById('carSelect');
-        if (carSelect) {
-          carSelect.addEventListener('change', () => {
-            state.selectedCarId = carSelect.value;
-            pendingParsedGuide = null;
-            scheduleSave();
-            renderView();
-          });
-        }
-
         document.querySelectorAll('.nav-tab-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
             const tab = btn.getAttribute('data-tab');
@@ -3100,9 +3156,6 @@
             renderView();
           });
         });
-
-        const openModalBtn = document.getElementById('openAddCarModalBtn');
-        if (openModalBtn) openModalBtn.addEventListener('click', openAddCarModal);
 
         const closeModalBtn = document.getElementById('closeAddCarModalBtn');
         if (closeModalBtn) closeModalBtn.addEventListener('click', closeAddCarModal);
