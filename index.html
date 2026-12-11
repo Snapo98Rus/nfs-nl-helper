@@ -1057,10 +1057,18 @@
               : { ...personalExtra }
           };
 
-          // Определения апгрейдов теперь обновляются из общего шаблона.
-          // Личный гараж, отметки установки и склад сохраняются в progress row.
+          // Определения апгрейдов сохраняются в custom_overrides пользователя.
+          // Если пользователь уже настроил апы, восстанавливаем его настройки из облака
+          // вместо потери при повторном запуске. Для машин без личных настроек
+          // продолжаем использовать актуальные определения общего шаблона.
           merged.upgradeStages = normalizeUpgradeStagesList(merged.upgradeStages, merged.days);
-          merged.upgradeDefinitions = normalizeUpgradeDefinitions(merged.upgradeDefinitions, merged.upgradeStages);
+          const personalUpgradeDefinitions = Array.isArray(overrides.upgradeDefinitions)
+            ? overrides.upgradeDefinitions
+            : [];
+          merged.upgradeDefinitions = normalizeUpgradeDefinitions(
+            personalUpgradeDefinitions.length ? personalUpgradeDefinitions : merged.upgradeDefinitions,
+            merged.upgradeStages
+          );
 
           merged.dailyFixedDrops = computeFixedDropsFromSubEvents(
             merged.days,
@@ -1432,7 +1440,11 @@
 
         async function submitTemplateSuggestion({ carId, fieldType, path, oldValue, newValue, label }) {
           if (!isConfigured() || !carId || !path) return null;
-          if (String(oldValue) === String(newValue)) return null;
+          // Для массивов/объектов сравнение через String() некорректно:
+          // разные массивы одинаковой длины превращаются в одинаковую строку [object Object],...
+          const oldSerialized = JSON.stringify(oldValue ?? null);
+          const newSerialized = JSON.stringify(newValue ?? null);
+          if (oldSerialized === newSerialized) return null;
 
           const body = {
             car_id: String(carId),
@@ -2266,7 +2278,7 @@
           <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-3">
             <div><h1 class="text-base font-extrabold text-white">Гараж</h1><p class="text-[11px] text-tg-muted">Настройки апов принадлежат шаблону автомобиля. Прогресс и склад ведутся отдельно.</p></div>
             <div class="grid grid-cols-2 gap-1.5"><button type="button" data-audit-section="garage" class="audit-section-btn rounded-lg px-2 py-2 text-xs font-bold ${section==='garage'?'bg-tg-accent text-slate-950':'bg-tg-bg border border-tg-border text-slate-300'}">Установлено</button><button type="button" data-audit-section="warehouse" class="audit-section-btn rounded-lg px-2 py-2 text-xs font-bold ${section==='warehouse'?'bg-tg-accent text-slate-950':'bg-tg-bg border border-tg-border text-slate-300'}">Склад</button></div>
-            ${section==='settings'?`<div class="space-y-2"><p class="text-[10px] text-tg-muted">Единый порядок апов для двигателя, турбо, трансмиссии, колёс, ЭБУ и нитро. Нормы одинаковы для всех шести узлов.</p>${settingsHtml}<button id="addUpgradeDefinitionBtn" type="button" class="w-full rounded-xl border border-dashed border-tg-accent/60 bg-tg-bg px-3 py-2.5 text-xs font-bold text-tg-accent">＋ Добавить следующий ап</button></div>`:''}
+            ${section==='settings'?`<div class="space-y-2"><p class="text-[10px] text-tg-muted">Единый порядок апов для двигателя, турбо, трансмиссии, колёс, ЭБУ и нитро. Нормы одинаковы для всех шести узлов.</p>${settingsHtml}<button id="addUpgradeDefinitionBtn" type="button" class="w-full rounded-xl border border-dashed border-tg-accent/60 bg-tg-bg px-3 py-2.5 text-xs font-bold text-tg-accent">＋ Добавить следующий ап</button>${isCurrentUserAdmin() ? '' : '<button id="submitUpgradeDefinitionsBtn" type="button" class="w-full rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2.5 text-xs font-bold text-emerald-300">Отправить настройки апов в админку</button><p class="text-[9px] text-tg-muted">Личные настройки сохраняются у вас. После отправки администратор сможет утвердить их как общий шаблон машины.</p>'}</div>`:''}
             ${section==='garage'?`<div class="space-y-2"><div class="flex items-center justify-between gap-2"><div class="text-[10px] text-tg-muted">Установлено: <b class="text-emerald-300">${installedTotal}</b> <span class="text-sky-300 ml-1" title="Количество на складе">(${warehouseTotal} на складе)</span></div><button type="button" data-audit-section="settings" class="audit-section-btn text-[10px] font-semibold text-tg-accent underline underline-offset-2 whitespace-nowrap">Настройка апов</button></div><div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">${garageHtml}</div><p class="text-[9px] text-tg-muted">Отметка списывает 1 материал со склада, если он есть. Снятие отметки склад не пополняет.</p></div>`:''}
             ${section==='warehouse'?`<div class="space-y-2"><div class="flex items-center justify-between gap-2"><p class="text-[10px] text-tg-muted">Материалы калькулятора</p><span class="text-[9px] text-tg-muted">Отдельно от добычи</span></div><div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">${stockHtml}</div></div>`:''}
           </section>
@@ -3008,6 +3020,32 @@
         if (add) add.addEventListener('click', () => {
           const index = definitions.length; const rarity = UPGRADE_RARITIES[Math.min(index, UPGRADE_RARITIES.length - 1)];
           definitions.push({ id:`upgrade_${Date.now().toString(36)}`, order:index+1, name:'', rarity:rarity.key, color:rarity.color, stars:'*'.repeat(Math.min(5,index+1)), requirements:{segment:0,component:0,conversion:0} }); saveDefinitions();
+        });
+        const submitDefinitionsBtn = document.getElementById('submitUpgradeDefinitionsBtn');
+        if (submitDefinitionsBtn) submitDefinitionsBtn.addEventListener('click', async () => {
+          const currentDefinitions = normalizeUpgradeDefinitions(definitions);
+          const currentStages = normalizeUpgradeStagesList(car.upgradeStages, car.days);
+          const newStages = currentDefinitions.map((definition, index) => ({
+            ...(currentStages[index] || { id: definition.id, label: definition.name || `Ап ${index + 1}`, starLabel: definition.stars, note: '', parts: emptyPartMap(0), materialCounts: { segment: 0, component: 0, conversion: 0 } }),
+            ...definition
+          }));
+          submitDefinitionsBtn.disabled = true;
+          try {
+            const created = await CloudStorage.submitTemplateSuggestion({
+              carId: car.id,
+              fieldType: 'upgrade_stage',
+              path: 'upgrade_stages',
+              oldValue: currentStages,
+              newValue: newStages,
+              label: 'Настройки апов автомобиля'
+            });
+            if (created) showToast('Настройки апов отправлены в админку на модерацию');
+            else showToast('Не удалось отправить настройки: проверьте подключение и статус машины');
+          } catch (err) {
+            showToast(err.message || 'Ошибка отправки настроек апов');
+          } finally {
+            submitDefinitionsBtn.disabled = false;
+          }
         });
         document.querySelectorAll('.definition-delete-btn').forEach((btn) => btn.addEventListener('click', () => { const i=definitions.findIndex(d=>d.id===btn.dataset.id); if(i>=0){ definitions.splice(i,1); saveDefinitions(); } }));
         document.querySelectorAll('.definition-move-btn').forEach((btn) => btn.addEventListener('click', () => { const i=definitions.findIndex(d=>d.id===btn.dataset.id); const j=i+Number(btn.dataset.direction); if(i<0||j<0||j>=definitions.length)return; [definitions[i],definitions[j]]=[definitions[j],definitions[i]]; definitions.forEach((d,k)=>d.order=k+1); saveDefinitions(); }));
