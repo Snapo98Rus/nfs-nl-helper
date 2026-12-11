@@ -943,54 +943,129 @@
           };
         }
 
-        function applyOverridesToCar(templateCar, overrides) {
-          const merged = JSON.parse(JSON.stringify(templateCar));
-          const baseDays = normalizeDaysCount(merged.days, 7);
-          merged.days = baseDays;
-          merged.upgradeStages = normalizeUpgradeStagesList(merged.upgradeStages, baseDays);
-          merged.dailyFixedDrops = computeFixedDropsFromSubEvents(baseDays, merged.dailySubEvents || {}, merged.dailyFixedDrops || {});
+        function mergeTemplateSubEvents(templateEvents, personalEvents, progressRow, templateDays, personalDays) {
+          const completedSubEvents = progressRow && (progressRow.completed_sub_events || progressRow.completedSubEvents);
+          const completedByDay = completedSubEvents && typeof completedSubEvents === 'object' ? completedSubEvents : {};
+          const completedDayMap = progressRow && (progressRow.completed_days || progressRow.completedDays);
+          const completedDays = completedDayMap && typeof completedDayMap === 'object' ? completedDayMap : {};
+          const result = {};
+          const maxDays = Math.max(
+            normalizeDaysCount(templateDays, 7),
+            normalizeDaysCount(personalDays, normalizeDaysCount(templateDays, 7))
+          );
 
-          if (!overrides || typeof overrides !== 'object') return merged;
-          if (Number(overrides.days) >= 1) {
-            merged.days = normalizeDaysCount(overrides.days, baseDays);
-          }
-          if (overrides.dailySubEvents && typeof overrides.dailySubEvents === 'object') {
-            merged.dailySubEvents = overrides.dailySubEvents;
-          }
-          if (overrides.requirementsByStars && typeof overrides.requirementsByStars === 'object') {
-            const baseRequirements = merged.requirementsByStars || {};
-            const overrideRequirements = overrides.requirementsByStars;
-            merged.requirementsByStars = { ...baseRequirements };
-            ['3', '4', '5'].forEach((starKey) => {
-              const overrideMap = overrideRequirements[starKey];
-              const hasOverrideMap = overrideMap && typeof overrideMap === 'object' && Object.keys(overrideMap).length > 0;
-              const overrideHasPositiveGoal = hasOverrideMap && Object.values(overrideMap).some((qty) => Number(qty) > 0);
-              const baseMap = merged.requirementsByStars[starKey];
-              const baseHasGoals = baseMap && typeof baseMap === 'object' && Object.values(baseMap).some((qty) => Number(qty) > 0);
-              if (hasOverrideMap && (overrideHasPositiveGoal || !baseHasGoals)) {
-                merged.requirementsByStars[starKey] = { ...overrideMap };
-              } else if (!merged.requirementsByStars[starKey]) {
-                merged.requirementsByStars[starKey] = {};
+          for (let day = 1; day <= maxDays; day++) {
+            const templateList = Array.isArray(templateEvents && templateEvents[day]) ? templateEvents[day] : [];
+            const personalList = Array.isArray(personalEvents && personalEvents[day]) ? personalEvents[day] : [];
+            const completedCount = Math.max(0, Number(completedByDay[day]) || 0);
+            const isDayCompleted = Boolean(completedDays[day]);
+            const mergedList = [];
+            const maxEvents = Math.max(templateList.length, personalList.length);
+
+            for (let index = 0; index < maxEvents; index++) {
+              const templateEvent = templateList[index] || null;
+              const personalEvent = personalList[index] || null;
+              const isCompleted = isDayCompleted || index < completedCount;
+              const hasPersonalReward = Boolean(
+                personalEvent &&
+                personalEvent.partId &&
+                PARTS_BY_ID[personalEvent.partId]
+              );
+
+              let event;
+              if (hasPersonalReward) {
+                // Already known reward: never overwrite the player's filled-in result.
+                event = { ...personalEvent };
+              } else if (isCompleted && templateEvent) {
+                // Keep the completion mark (stored separately), but fill a previously
+                // unknown reward from the newly approved template.
+                event = {
+                  ...templateEvent,
+                  ...(personalEvent && personalEvent.title ? { title: personalEvent.title } : {}),
+                  num: Number(personalEvent && personalEvent.num) || Number(templateEvent.num) || index + 1
+                };
+              } else if (isCompleted && personalEvent) {
+                // A completed event removed from the new template must remain visible.
+                event = { ...personalEvent };
+              } else {
+                // Future, still-empty event: take the current template version.
+                event = templateEvent ? { ...templateEvent } : null;
               }
-            });
-            Object.keys(overrideRequirements).forEach((starKey) => {
-              if (!['3', '4', '5'].includes(starKey) && overrideRequirements[starKey] && typeof overrideRequirements[starKey] === 'object') {
-                merged.requirementsByStars[starKey] = { ...overrideRequirements[starKey] };
+
+              if (event) {
+                event.num = Number(event.num) || index + 1;
+                event.title = event.title || `Событие ${index + 1}`;
+                event.partId = event.partId && PARTS_BY_ID[event.partId] ? event.partId : null;
+                mergedList.push(event);
               }
-            });
+            }
+
+            if (mergedList.length) result[day] = mergedList;
           }
-          if (Array.isArray(overrides.upgradeStages) && overrides.upgradeStages.length) {
-            merged.upgradeStages = normalizeUpgradeStagesList(overrides.upgradeStages, merged.days);
+
+          return result;
+        }
+
+        function applyOverridesToCar(templateCar, overrides, progressRow = null) {
+          const merged = JSON.parse(JSON.stringify(templateCar));
+          const templateDays = normalizeDaysCount(merged.days, 7);
+          merged.days = templateDays;
+          merged.upgradeStages = normalizeUpgradeStagesList(merged.upgradeStages, templateDays);
+          merged.upgradeDefinitions = normalizeUpgradeDefinitions(merged.upgradeDefinitions, merged.upgradeStages);
+
+          if (!overrides || typeof overrides !== 'object') {
+            merged.dailyFixedDrops = computeFixedDropsFromSubEvents(
+              merged.days,
+              merged.dailySubEvents || {},
+              merged.dailyFixedDrops || {}
+            );
+            return merged;
           }
-          if (Array.isArray(overrides.upgradeDefinitions)) {
-            merged.upgradeDefinitions = normalizeUpgradeDefinitions(overrides.upgradeDefinitions, merged.upgradeStages);
-          } else {
-            merged.upgradeDefinitions = normalizeUpgradeDefinitions(merged.upgradeDefinitions, merged.upgradeStages);
-          }
+
+          const personalDays = normalizeDaysCount(overrides.days, templateDays);
+          merged.days = Math.max(templateDays, personalDays);
+          merged.dailySubEvents = mergeTemplateSubEvents(
+            merged.dailySubEvents || {},
+            overrides.dailySubEvents || {},
+            progressRow,
+            templateDays,
+            personalDays
+          );
+
+          // Лайт (3★) и База (4★) остаются личными/базовыми настройками.
+          // Экстра (5★) всегда берётся из утверждённого общего шаблона.
+          const templateRequirements = merged.requirementsByStars || {};
+          const personalRequirements = overrides.requirementsByStars || {};
+          const templateExtra = templateRequirements['5'] && typeof templateRequirements['5'] === 'object'
+            ? templateRequirements['5']
+            : {};
+          const personalExtra = personalRequirements['5'] && typeof personalRequirements['5'] === 'object'
+            ? personalRequirements['5']
+            : {};
+          const hasPositiveGoals = (map) => Object.values(map).some((qty) => Number(qty) > 0);
+          merged.requirementsByStars = {
+            ...templateRequirements,
+            '3': personalRequirements['3'] && typeof personalRequirements['3'] === 'object'
+              ? { ...personalRequirements['3'] }
+              : { ...(templateRequirements['3'] || {}) },
+            '4': personalRequirements['4'] && typeof personalRequirements['4'] === 'object'
+              ? { ...personalRequirements['4'] }
+              : { ...(templateRequirements['4'] || {}) },
+            // Пустой шаблон Экстра не должен стирать уже имеющиеся личные значения.
+            '5': hasPositiveGoals(templateExtra) || !hasPositiveGoals(personalExtra)
+              ? { ...templateExtra }
+              : { ...personalExtra }
+          };
+
+          // Определения апгрейдов теперь обновляются из общего шаблона.
+          // Личный гараж, отметки установки и склад сохраняются в progress row.
+          merged.upgradeStages = normalizeUpgradeStagesList(merged.upgradeStages, merged.days);
+          merged.upgradeDefinitions = normalizeUpgradeDefinitions(merged.upgradeDefinitions, merged.upgradeStages);
+
           merged.dailyFixedDrops = computeFixedDropsFromSubEvents(
             merged.days,
             merged.dailySubEvents || {},
-            overrides.dailyFixedDrops || merged.dailyFixedDrops || {}
+            {}
           );
           return merged;
         }
@@ -1113,13 +1188,23 @@
             const tpl = templatesById.get(localCar.id);
             if (!tpl) return localCar;
             const progRow = progressByCarId.get(localCar.id);
-            return applyOverridesToCar(tpl, progRow && progRow.custom_overrides);
+            const localProgress = appState.progressByCar && appState.progressByCar[localCar.id];
+            const useLocalSnapshot = outbox.progressCarIds.includes(localCar.id) || !progRow;
+            const progressForMerge = useLocalSnapshot ? localProgress : (progRow || localProgress);
+            const overridesForMerge = useLocalSnapshot
+              ? extractCustomOverrides(localCar, localProgress)
+              : (progRow && progRow.custom_overrides);
+            return applyOverridesToCar(tpl, overridesForMerge, progressForMerge);
           });
 
           for (const [tplId, tpl] of templatesById.entries()) {
             if (!nextCars.some((c) => c.id === tplId)) {
               const progRow = progressByCarId.get(tplId);
-              nextCars.push(applyOverridesToCar(tpl, progRow && progRow.custom_overrides));
+              const localProgress = appState.progressByCar && appState.progressByCar[tplId];
+              const progressForMerge = outbox.progressCarIds.includes(tplId)
+                ? localProgress
+                : (progRow || localProgress);
+              nextCars.push(applyOverridesToCar(tpl, progRow && progRow.custom_overrides, progressForMerge));
             }
           }
 
@@ -1140,12 +1225,9 @@
               completedDays: row.completed_days || {},
               completedSubEvents: row.completed_sub_events || {},
               actionHistory: Array.isArray(row.action_history) ? row.action_history : [],
-              upgradeStages: normalizeUpgradeStagesList(
-                row.custom_overrides && Array.isArray(row.custom_overrides.upgradeStages)
-                  ? row.custom_overrides.upgradeStages
-                  : carObj.upgradeStages,
-                carObj.days
-              ),
+              // Этапы апгрейда — часть общего шаблона, а не личного прогресса.
+              // После одобрения обновления берём актуальную версию из car template.
+              upgradeStages: normalizeUpgradeStagesList(carObj.upgradeStages, carObj.days),
               calculatorGarage: normalizeCalculatorGarage(row.custom_overrides && row.custom_overrides.calculatorGarage),
               calculatorWarehouse: clonePartMap(row.custom_overrides && row.custom_overrides.calculatorWarehouse, 0)
             };
