@@ -381,18 +381,36 @@
         const fallback = createDefaultUpgradeStages(days);
         if (!Array.isArray(rawStages) || !rawStages.length) return fallback;
         const total = rawStages.length;
-        return rawStages.map((st, idx) => ({
-          id: String((st && st.id) || `stage_${idx + 1}`),
-          label: String((st && st.label) || `Ап ${idx + 1}`),
-          starLabel: String((st && st.starLabel) || getDefaultStarLabelForStage(idx, total)),
-          note: String((st && st.note) || `Этап ${idx + 1}`),
-          parts: clonePartMap(st && st.parts, 0),
-          materialCounts: {
-            segment: Math.max(0, Number(st && st.materialCounts && st.materialCounts.segment) || 0),
-            component: Math.max(0, Number(st && st.materialCounts && st.materialCounts.component) || 0),
-            conversion: Math.max(0, Number(st && st.materialCounts && st.materialCounts.conversion) || 0)
+        return rawStages.map((st, idx) => {
+          const normalized = {
+            id: String((st && st.id) || `stage_${idx + 1}`),
+            label: String((st && (st.label || st.name)) || `Ап ${idx + 1}`),
+            starLabel: String((st && (st.starLabel || st.stars)) || getDefaultStarLabelForStage(idx, total)),
+            note: String((st && st.note) || `Этап ${idx + 1}`),
+            parts: clonePartMap(st && st.parts, 0),
+            materialCounts: {
+              segment: Math.max(0, Number(st && st.materialCounts && st.materialCounts.segment) || 0),
+              component: Math.max(0, Number(st && st.materialCounts && st.materialCounts.component) || 0),
+              conversion: Math.max(0, Number(st && st.materialCounts && st.materialCounts.conversion) || 0)
+            }
+          };
+          // Не теряем поля определений апов, если старый/облачный шаблон хранит
+          // их непосредственно внутри upgradeStages (name/rarity/requirements).
+          if (st && typeof st === 'object') {
+            if (st.name != null) normalized.name = String(st.name);
+            if (st.rarity != null) normalized.rarity = String(st.rarity);
+            if (st.color != null) normalized.color = String(st.color);
+            if (st.order != null) normalized.order = Math.max(1, Number(st.order) || idx + 1);
+            if (st.requirements && typeof st.requirements === 'object') {
+              normalized.requirements = {
+                segment: Math.max(0, Number(st.requirements.segment) || 0),
+                component: Math.max(0, Number(st.requirements.component) || 0),
+                conversion: Math.max(0, Number(st.requirements.conversion) || 0)
+              };
+            }
           }
-        }));
+          return normalized;
+        });
       }
 
       const UPGRADE_RARITIES = [
@@ -778,7 +796,9 @@
             const subEvs = c.dailySubEvents && typeof c.dailySubEvents === 'object'
               ? c.dailySubEvents
               : buildDefaultSubEventsForCar(safeDays);
-            const stages = normalizeUpgradeStagesList(c.upgradeStages, safeDays);
+            const rawUpgradeStages = Array.isArray(c.upgradeStages) ? c.upgradeStages : [];
+            const stages = normalizeUpgradeStagesList(rawUpgradeStages, safeDays);
+            const definitions = normalizeUpgradeDefinitions(c.upgradeDefinitions, rawUpgradeStages.length ? rawUpgradeStages : stages);
             return {
               ...c,
               isPersonal: c.isPersonal === true || legacyPersonal,
@@ -787,7 +807,7 @@
               dailySubEvents: subEvs,
               dailyFixedDrops: computeFixedDropsFromSubEvents(safeDays, subEvs, c.dailyFixedDrops || {}),
               upgradeStages: stages,
-              upgradeDefinitions: normalizeUpgradeDefinitions(c.upgradeDefinitions, stages)
+              upgradeDefinitions: definitions
             };
           });
 
