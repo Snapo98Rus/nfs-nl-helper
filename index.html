@@ -758,7 +758,7 @@
               userId: TELEGRAM_USER_ID,
               roleMode: isCurrentUserAdmin() ? 'admin' : 'player',
               selectedCarId: fallbackCars[0].id,
-              editedCarIds: [fallbackCars[0].id],
+              editedCarIds: [],
               activeTab: 'hunt',
               conversionsExpanded: false,
               dailyDropsExpanded: false,
@@ -794,7 +794,7 @@
           const selectedCarId = cars.some((c) => c.id === parsed.selectedCarId) ? parsed.selectedCarId : cars[0].id;
           const editedCarIds = Array.isArray(parsed.editedCarIds)
             ? parsed.editedCarIds.filter((id) => cars.some((c) => c.id === id))
-            : [selectedCarId];
+            : [];
 
           const progressByCar = parsed.progressByCar && typeof parsed.progressByCar === 'object' ? parsed.progressByCar : {};
           for (const c of cars) {
@@ -836,7 +836,7 @@
             userId: TELEGRAM_USER_ID,
             roleMode: 'player',
             selectedCarId: fallbackCars[0].id,
-            editedCarIds: [fallbackCars[0].id],
+            editedCarIds: [],
             activeTab: 'hunt',
             conversionsExpanded: false,
             dailyDropsExpanded: false,
@@ -857,7 +857,7 @@
         const SUPABASE_URL = 'https://jhhrjtsgippmucbdwlei.supabase.co';
         const SUPABASE_ANON_KEY = 'sb_publishable_0P7GTxtkzRVPLFWsGtNqPQ_lEsjvVlp';
 
-        const OUTBOX_KEY_PREFIX = 'nfs_nl_cloud_outbox_v1_';
+        const OUTBOX_KEY_PREFIX = 'nfs_nl_cloud_outbox_v2_';
         let syncTimer = null;
         let isFlushing = false;
 
@@ -878,12 +878,26 @@
 
         function loadOutbox(userId) {
           try {
-            const raw = localStorage.getItem(getOutboxKey(userId));
-            const parsed = raw ? JSON.parse(raw) : null;
-            return {
-              progressCarIds: Array.isArray(parsed && parsed.progressCarIds) ? parsed.progressCarIds : [],
-              templateCarIds: Array.isArray(parsed && parsed.templateCarIds) ? parsed.templateCarIds : []
+            const currentRaw = localStorage.getItem(getOutboxKey(userId));
+            if (currentRaw) {
+              const parsed = JSON.parse(currentRaw);
+              return {
+                progressCarIds: Array.isArray(parsed && parsed.progressCarIds) ? parsed.progressCarIds : [],
+                templateCarIds: Array.isArray(parsed && parsed.templateCarIds) ? parsed.templateCarIds : []
+              };
+            }
+
+            // Мигрируем только личные записи из старой очереди. Старые templateCarIds
+            // намеренно отбрасываем: они могли попасть туда из обычного scheduleSave.
+            const legacyKey = `${OUTBOX_KEY_PREFIX.replace('_v2_', '_v1_')}${userId}`;
+            const legacyRaw = localStorage.getItem(legacyKey);
+            const legacy = legacyRaw ? JSON.parse(legacyRaw) : null;
+            const migrated = {
+              progressCarIds: Array.isArray(legacy && legacy.progressCarIds) ? legacy.progressCarIds : [],
+              templateCarIds: []
             };
+            if (legacyRaw) localStorage.setItem(getOutboxKey(userId), JSON.stringify(migrated));
+            return migrated;
           } catch (_) {
             return { progressCarIds: [], templateCarIds: [] };
           }
@@ -1335,17 +1349,24 @@
         }
 
         function syncDebounced(appState, options = {}) {
-          const activeCarId = appState && appState.selectedCarId;
-          const isAdminMode = isCurrentUserAdmin() && appState && appState.roleMode === 'admin';
-          markPendingSync(TELEGRAM_USER_ID, {
-            progressCarId: options.progressCarId || activeCarId || null,
-            templateCarId: options.templateCarId || (isAdminMode ? activeCarId : null)
-          });
+          // Обычное сохранение интерфейса/выбор машины не создаёт облачных записей.
+          // Личный прогресс и общий шаблон ставятся в очередь только явным запросом.
+          const progressCarId = options.progress === true
+            ? (options.progressCarId || (appState && appState.selectedCarId) || null)
+            : (options.progressCarId || null);
+          const templateCarId = options.template === true && isCurrentUserAdmin() && appState && appState.roleMode === 'admin'
+            ? (options.templateCarId || appState.selectedCarId || null)
+            : null;
+
+          if (progressCarId || templateCarId) {
+            markPendingSync(TELEGRAM_USER_ID, { progressCarId, templateCarId });
+          }
 
           if (!isConfigured()) {
             updateBadge('Локально', 'ok');
             return;
           }
+          if (!progressCarId && !templateCarId) return;
 
           clearTimeout(syncTimer);
           syncTimer = setTimeout(() => {
@@ -1498,6 +1519,7 @@
       let state = loadState();
       let pendingParsedGuide = null;
       let saveTimer = null;
+      let pendingSyncOptions = {};
       let huntSortMode = 'remaining';
       let huntTierFilter = 'all';
       let huntSystemFilter = 'all';
@@ -1527,7 +1549,9 @@
           .catch(() => {});
       }
 
-      function scheduleSave() {
+      function scheduleSave(syncOptions = {}) {
+        // Сохраняем намерение синхронизации при объединении нескольких быстрых сохранений.
+        pendingSyncOptions = { ...pendingSyncOptions, ...syncOptions };
         const badge = document.getElementById('saveBadge');
         if (badge) {
           badge.textContent = 'Сохранение...';
@@ -1537,11 +1561,13 @@
         saveTimer = setTimeout(() => {
           try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            const syncOptionsToSend = pendingSyncOptions;
+            pendingSyncOptions = {};
             if (badge) {
               badge.textContent = 'Сохранено';
               badge.className = 'text-[11px] font-medium px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/25';
             }
-            CloudStorage.syncDebounced(state);
+            CloudStorage.syncDebounced(state, syncOptionsToSend);
           } catch (_) {}
         }, 120);
       }
@@ -1826,7 +1852,7 @@
             state.editedCarIds = (state.editedCarIds || []).filter((x) => String(x) !== String(id));
             eventActionMenuCarId = null;
             pushHistory(carProgress, 'Прогресс события отмечен выполненным (100%)');
-            scheduleSave(); renderView(); showToast('Событие отмечено выполненным');
+            scheduleSave({ progress: true, progressCarId: id }); renderView(); showToast('Событие отмечено выполненным');
           }));
           campaignsBar.querySelectorAll('[data-event-reset]').forEach((btn) => btn.addEventListener('click', () => {
             const id = btn.getAttribute('data-event-reset');
@@ -1840,7 +1866,7 @@
             state.editedCarIds = (state.editedCarIds || []).filter((x) => String(x) !== String(id));
             eventActionMenuCarId = null;
             pushHistory(carProgress, 'Прогресс события обнулён (0%)');
-            scheduleSave(); renderView(); showToast('Прогресс события обнулён');
+            scheduleSave({ progress: true, progressCarId: id }); renderView(); showToast('Прогресс события обнулён');
           }));
           campaignsBar.querySelectorAll('[data-event-submit]').forEach((btn) => btn.addEventListener('click', async () => {
             const id = btn.getAttribute('data-event-submit');
@@ -2141,7 +2167,7 @@
           state.roleMode = 'admin';
           markCarEdited(car.id);
           pushHistory(getCurrentProgress(), `Шаблон: День ${day}, Событие ${eventIndex + 1}: ${oldPartName} → ${newPartName}`);
-          scheduleSave();
+          scheduleSave({ template: true, templateCarId: car.id });
           showToast('Шаблон события обновлён');
         } else {
           queuePlayerSuggestion({
@@ -2153,7 +2179,7 @@
             label: `День ${day}, Событие ${eventIndex + 1}: ${oldPartName} → ${newPartName}`
           });
           markCarEdited(car.id);
-          scheduleSave();
+          scheduleSave({ progress: true, progressCarId: car.id });
         }
         return true;
       }
@@ -2852,7 +2878,7 @@
           markCarEdited(car.id);
           pushHistory(prog, `Цели фарма для ${getTargetLabel(starKey)} отредактированы`);
           huntGoalEditorOpen = false;
-          scheduleSave();
+          scheduleSave({ progress: true });
           renderView();
           showToast('Цели фарма сохранены');
         });
@@ -2897,7 +2923,7 @@
               prog.targetStars = star;
               markCarEdited(car.id);
               pushHistory(prog, `Цель события изменена на ${getTargetLabel(star)}`);
-              scheduleSave();
+              scheduleSave({ progress: true });
               renderView();
             }
           });
@@ -2929,7 +2955,7 @@
               pushHistory(prog, `${part.name} — снята отметка`);
             }
             markCarEdited(car.id);
-            scheduleSave();
+            scheduleSave({ progress: true });
             renderView();
           });
         });
@@ -2943,7 +2969,7 @@
             prog.warehouseStock[partId] = (Number(prog.warehouseStock[partId]) || 0) + 1;
             markCarEdited(car.id);
             pushHistory(prog, `${part.name} +1`);
-            scheduleSave();
+            scheduleSave({ progress: true });
             renderView();
             showToast(`${part.name}: +1`);
           });
@@ -2960,7 +2986,7 @@
             prog.warehouseStock[partId] = Math.max(0, (Number(prog.warehouseStock[partId]) || 0) - 1);
             markCarEdited(car.id);
             pushHistory(prog, `${part.name} −1`);
-            scheduleSave();
+            scheduleSave({ progress: true });
             renderView();
           });
         });
@@ -2987,7 +3013,7 @@
             prog.calculatorWarehouse[partId] = (Number(prog.calculatorWarehouse[partId]) || 0) + 1;
             pushHistory(prog, `Текущее событие: День ${eventNow.day}, Событие ${eventNow.eventNumber} — ${PARTS_BY_ID[partId].name} (+1 в оба склада)`);
             markCarEdited(car.id);
-            scheduleSave();
+            scheduleSave({ progress: true });
             renderView();
             showToast(`${PARTS_BY_ID[partId].name}: +1 в оба склада`);
           });
@@ -3004,7 +3030,7 @@
         car.upgradeDefinitions = definitions;
         const saveDefinitions = () => {
           car.upgradeDefinitions = normalizeUpgradeDefinitions(definitions);
-          markCarEdited(car.id); scheduleSave(); renderView();
+          markCarEdited(car.id); scheduleSave({ progress: true }); renderView();
         };
         document.querySelectorAll('[data-definition-field]').forEach((input) => input.addEventListener('change', () => {
           const item = definitions.find((d) => d.id === input.dataset.id); if (!item) return;
@@ -3051,7 +3077,7 @@
         document.querySelectorAll('.definition-move-btn').forEach((btn) => btn.addEventListener('click', () => { const i=definitions.findIndex(d=>d.id===btn.dataset.id); const j=i+Number(btn.dataset.direction); if(i<0||j<0||j>=definitions.length)return; [definitions[i],definitions[j]]=[definitions[j],definitions[i]]; definitions.forEach((d,k)=>d.order=k+1); saveDefinitions(); }));
         document.querySelectorAll('[data-calculator-stock]').forEach((btn) => btn.addEventListener('click', () => {
           const id=btn.dataset.calculatorStock, delta=Number(btn.dataset.delta)||0; if(!PARTS_BY_ID[id]||!delta)return;
-          prog.calculatorWarehouse[id]=Math.max(0,Math.min(9999,(Number(prog.calculatorWarehouse[id])||0)+delta)); markCarEdited(car.id); scheduleSave(); renderView();
+          prog.calculatorWarehouse[id]=Math.max(0,Math.min(9999,(Number(prog.calculatorWarehouse[id])||0)+delta)); markCarEdited(car.id); scheduleSave({ progress: true }); renderView();
         }));
         document.querySelectorAll('[data-garage-check-all]').forEach((btn) => btn.addEventListener('click', () => {
           const systemKey = btn.dataset.garageCheckAll;
@@ -3078,7 +3104,7 @@
           }
           if (!newlyInstalled) return;
           markCarEdited(car.id);
-          scheduleSave();
+          scheduleSave({ progress: true });
           renderView();
           showToast(`${SYSTEMS_BY_KEY[systemKey].name}: отмечены все материалы`);
         }));
@@ -3102,14 +3128,14 @@
           garage.installedCounts = garage.installedCounts || emptyPartMap(0);
           garage.installedCounts[partId] = Math.max(0, (Number(garage.installedCounts[partId]) || 0) + (next ? 1 : -1));
           if(next && Number(prog.calculatorWarehouse[partId]||0)>0) prog.calculatorWarehouse[partId]-=1;
-          markCarEdited(car.id); scheduleSave(); renderView();
+          markCarEdited(car.id); scheduleSave({ progress: true }); renderView();
         }));
         document.querySelectorAll('[data-garage-advance]').forEach((btn) => btn.addEventListener('click', () => {
           const key=btn.dataset.garageAdvance, garage=prog.calculatorGarage[key]; if(!garage)return;
           const def=definitions[garage.index]; if(!def)return;
           const parts=PARTS_CATALOG.filter(p=>p.system===key);
           const ready=parts.every(part=>(garage.checks[part.id]||[]).filter(Boolean).length>=getCalculatorRequirements(def,part)); if(!ready||garage.index>=definitions.length-1)return;
-          garage.index+=1; garage.checks={}; markCarEdited(car.id); scheduleSave(); renderView(); showToast(`${SYSTEMS_BY_KEY[key].name}: установлен следующий ап`);
+          garage.index+=1; garage.checks={}; markCarEdited(car.id); scheduleSave({ progress: true }); renderView(); showToast(`${SYSTEMS_BY_KEY[key].name}: установлен следующий ап`);
         }));
       }
 
@@ -3139,7 +3165,7 @@
             subEventsMap[selectedDay] = list;
             refreshCarFixedDrops(car);
             markCarEdited(car.id);
-            scheduleSave();
+            scheduleSave(isCurrentUserAdmin() ? { template: true, templateCarId: car.id } : { progress: true, progressCarId: car.id });
             renderView();
           });
         }
@@ -3160,7 +3186,7 @@
             }
             refreshCarFixedDrops(car);
             markCarEdited(car.id);
-            scheduleSave();
+            scheduleSave(isCurrentUserAdmin() ? { template: true, templateCarId: car.id } : { progress: true, progressCarId: car.id });
             renderView();
           });
         }
@@ -3174,7 +3200,7 @@
             const allDone = Boolean(prog.completedDays[selectedDay]) || completedCount >= dayEvents.length;
             applyCompletedEventsUpTo(car, prog, selectedDay, allDone ? 0 : dayEvents.length);
             markCarEdited(car.id);
-            scheduleSave();
+            scheduleSave({ progress: true });
             renderView();
           });
         }
@@ -3186,7 +3212,7 @@
             const nextCount = currentDone === evNum ? evNum - 1 : evNum;
             applyCompletedEventsUpTo(car, prog, selectedDay, nextCount);
             markCarEdited(car.id);
-            scheduleSave();
+            scheduleSave({ progress: true });
             renderView();
           });
         });
@@ -3286,7 +3312,7 @@
             pendingParsedGuide = null;
             markCarEdited(car.id);
             pushHistory(prog, 'Применён разобранный гайд');
-            scheduleSave();
+            scheduleSave(isCurrentUserAdmin() ? { template: true, templateCarId: car.id } : { progress: true, progressCarId: car.id });
             renderView();
             showToast('Гайд успешно применён к машине');
           });
@@ -3343,7 +3369,7 @@
         if (clearHistBtn) {
           clearHistBtn.addEventListener('click', () => {
             prog.actionHistory = [];
-            scheduleSave();
+            scheduleSave({ progress: true });
             renderView();
             showToast('История очищена');
           });
@@ -3524,7 +3550,6 @@
             state.cars.unshift(newCar);
             state.selectedCarId = newId;
             state.progressByCar[newId] = createEmptyCarProgress(newCar);
-            markCarEdited(newId);
 
             if (nameInput) nameInput.value = '';
             closeAddCarModal();
