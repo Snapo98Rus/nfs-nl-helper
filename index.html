@@ -195,9 +195,9 @@
               id="newCarStars"
               class="w-full bg-tg-bg border border-tg-border rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-tg-accent"
             >
-              <option value="3">3★</option>
-              <option value="4" selected>4★</option>
-              <option value="5">5★</option>
+              <option value="3">Лайт (3★)</option>
+              <option value="4" selected>База (4★)</option>
+              <option value="5">Экстра (5★)</option>
             </select>
           </div>
         </div>
@@ -711,6 +711,24 @@
 
       const STORAGE_KEY = `nfs_nl_assistant_v3_${TELEGRAM_USER_ID}`;
 
+      const DEFAULT_TARGET_LABELS = { '3': 'Лайт', '4': 'База', '5': 'Экстра' };
+
+      function normalizeTargetLabels(value) {
+        const source = value && typeof value === 'object' ? value : {};
+        const result = {};
+        [3, 4, 5].forEach((stars) => {
+          const key = String(stars);
+          const label = String(source[key] || '').trim();
+          result[key] = label ? label.slice(0, 20) : DEFAULT_TARGET_LABELS[key];
+        });
+        return result;
+      }
+
+      function getTargetLabel(stars) {
+        const key = String([3, 4, 5].includes(Number(stars)) ? Number(stars) : 4);
+        return normalizeTargetLabels(state && state.targetLabels)[key];
+      }
+
       function createEmptyCarProgress(car) {
         const safeDays = normalizeDaysCount(car && car.days, 7);
         const stages = normalizeUpgradeStagesList(car && car.upgradeStages, safeDays);
@@ -744,6 +762,7 @@
               activeTab: 'hunt',
               conversionsExpanded: false,
               dailyDropsExpanded: false,
+              targetLabels: normalizeTargetLabels(null),
               cars: fallbackCars,
               progressByCar: {
                 [fallbackCars[0].id]: createEmptyCarProgress(fallbackCars[0])
@@ -807,6 +826,7 @@
             activeTab: allowedTabs.includes(parsed.activeTab) ? parsed.activeTab : 'hunt',
             conversionsExpanded: Boolean(parsed.conversionsExpanded),
             dailyDropsExpanded: Boolean(parsed.dailyDropsExpanded),
+            targetLabels: normalizeTargetLabels(parsed.targetLabels),
             auditSection: ['settings','garage','warehouse'].includes(parsed.auditSection) ? parsed.auditSection : 'garage',
             cars,
             progressByCar
@@ -820,6 +840,7 @@
             activeTab: 'hunt',
             conversionsExpanded: false,
             dailyDropsExpanded: false,
+            targetLabels: normalizeTargetLabels(null),
             auditSection: 'garage',
             cars: fallbackCars,
             progressByCar: {
@@ -937,10 +958,26 @@
             merged.dailySubEvents = overrides.dailySubEvents;
           }
           if (overrides.requirementsByStars && typeof overrides.requirementsByStars === 'object') {
-            merged.requirementsByStars = {
-              ...(merged.requirementsByStars || {}),
-              ...overrides.requirementsByStars
-            };
+            const baseRequirements = merged.requirementsByStars || {};
+            const overrideRequirements = overrides.requirementsByStars;
+            merged.requirementsByStars = { ...baseRequirements };
+            ['3', '4', '5'].forEach((starKey) => {
+              const overrideMap = overrideRequirements[starKey];
+              const hasOverrideMap = overrideMap && typeof overrideMap === 'object' && Object.keys(overrideMap).length > 0;
+              const overrideHasPositiveGoal = hasOverrideMap && Object.values(overrideMap).some((qty) => Number(qty) > 0);
+              const baseMap = merged.requirementsByStars[starKey];
+              const baseHasGoals = baseMap && typeof baseMap === 'object' && Object.values(baseMap).some((qty) => Number(qty) > 0);
+              if (hasOverrideMap && (overrideHasPositiveGoal || !baseHasGoals)) {
+                merged.requirementsByStars[starKey] = { ...overrideMap };
+              } else if (!merged.requirementsByStars[starKey]) {
+                merged.requirementsByStars[starKey] = {};
+              }
+            });
+            Object.keys(overrideRequirements).forEach((starKey) => {
+              if (!['3', '4', '5'].includes(starKey) && overrideRequirements[starKey] && typeof overrideRequirements[starKey] === 'object') {
+                merged.requirementsByStars[starKey] = { ...overrideRequirements[starKey] };
+              }
+            });
           }
           if (Array.isArray(overrides.upgradeStages) && overrides.upgradeStages.length) {
             merged.upgradeStages = normalizeUpgradeStagesList(overrides.upgradeStages, merged.days);
@@ -1371,6 +1408,7 @@
       let huntTierFilter = 'all';
       let huntSystemFilter = 'all';
       let huntGoalEditorOpen = false;
+      let targetNamesEditorOpen = false;
       let showZeroHuntItems = false;
       let progressActionsExpanded = false;
       let progressActionsCarId = null;
@@ -1378,11 +1416,19 @@
       let addEventMenuExpanded = false;
 
       function queuePlayerSuggestion(payload) {
-        CloudStorage.submitTemplateSuggestion(payload)
+        if (isCurrentUserAdmin()) {
+          state.roleMode = 'admin';
+          if (payload && payload.carId) markCarEdited(payload.carId);
+          scheduleSave();
+          showToast('Шаблон обновлён без модерации');
+          return Promise.resolve(null);
+        }
+        return CloudStorage.submitTemplateSuggestion(payload)
           .then((created) => {
             if (created) {
               showToast('Правка сохранена у вас и отправлена в админку');
             }
+            return created;
           })
           .catch(() => {});
       }
@@ -1786,11 +1832,28 @@
                         : 'text-tg-muted hover:text-white'
                     }"
                   >
-                    ${star}★
+                    ${escapeHtml(getTargetLabel(star))}
                   </button>
                 `).join('')}
+                <button type="button" id="toggleTargetNamesEditorBtn" title="Настроить названия целей" class="touch-btn px-2 py-1 rounded-lg text-xs font-bold text-tg-muted hover:text-white">✎</button>
               </div>
             </div>
+            ${targetNamesEditorOpen ? `
+              <div class="bg-tg-bg/70 border border-tg-border rounded-xl p-2.5 space-y-2">
+                <div class="text-[11px] font-bold text-white">Названия вариантов для себя</div>
+                <div class="grid grid-cols-3 gap-1.5">
+                  ${[3, 4, 5].map((star) => `
+                    <label class="min-w-0 text-[10px] text-tg-muted">${star}★
+                      <input type="text" maxlength="20" data-target-label="${star}" value="${escapeHtml(normalizeTargetLabels(state.targetLabels)[String(star)])}" class="mt-1 w-full min-w-0 bg-tg-card border border-tg-border rounded-lg px-2 py-1.5 text-xs text-white" />
+                    </label>
+                  `).join('')}
+                </div>
+                <div class="flex justify-end gap-2">
+                  <button type="button" id="resetTargetNamesBtn" class="touch-btn px-2.5 py-1.5 rounded-lg bg-tg-card border border-tg-border text-[10px] font-bold text-tg-muted">По умолчанию</button>
+                  <button type="button" id="saveTargetNamesBtn" class="touch-btn px-3 py-1.5 rounded-lg bg-tg-accent text-slate-950 text-[10px] font-extrabold">Сохранить</button>
+                </div>
+              </div>
+            ` : ''}
 
             <div class="w-full h-2.5 bg-tg-bg rounded-full overflow-hidden border border-tg-border/60">
               <div
@@ -1865,7 +1928,7 @@
             </div>
             ${huntList.length === 0 ? `
               <div class="${availableHuntCount === 0 ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-tg-bg border-tg-border'} border rounded-2xl p-4 text-center space-y-1">
-                <div class="text-sm font-extrabold ${availableHuntCount === 0 ? 'text-emerald-300' : 'text-white'}">${availableHuntCount === 0 ? `Все детали для цели ${prog.targetStars}★ добыты!` : 'По выбранным фильтрам материалов нет'}</div>
+                <div class="text-sm font-extrabold ${availableHuntCount === 0 ? 'text-emerald-300' : 'text-white'}">${availableHuntCount === 0 ? `Все детали для цели «${escapeHtml(getTargetLabel(prog.targetStars))}» добыты!` : 'По выбранным фильтрам материалов нет'}</div>
                 <div class="text-xs text-tg-muted">${availableHuntCount === 0 ? 'Завершённые детали скрыты, чтобы не загромождать экран.' : 'Измените тип материала или узел, чтобы увидеть другие позиции.'}</div>
               </div>
             ` : huntList.map((it) => `
@@ -1917,7 +1980,7 @@
             </div>
             ${huntGoalEditorOpen ? `
               <div class="bg-tg-bg/70 border border-amber-400/30 rounded-xl p-3 space-y-2">
-                <div class="text-xs font-bold text-white">Цели фарма для ${prog.targetStars || 4}★</div>
+                <div class="text-xs font-bold text-white">Цели фарма для «${escapeHtml(getTargetLabel(prog.targetStars || 4))}»</div>
                 <div class="text-[10px] text-tg-muted">Изменения применятся только после нажатия «Сохранить цели». Остаток будет пересчитан; отметки добытых деталей сохраняются.</div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-72 overflow-y-auto">
                   ${PARTS_CATALOG.map((part) => `
@@ -1954,6 +2017,53 @@
         return { seg, cmp, conv, total: seg + cmp + conv };
       }
 
+      function getNextUncompletedEvent(car, prog) {
+        const days = normalizeDaysCount(car && car.days, 7);
+        const eventsMap = getCarDailySubEvents(car);
+        for (let day = 1; day <= days; day++) {
+          const events = eventsMap[day] || [];
+          const completed = Boolean(prog.completedDays && prog.completedDays[day])
+            ? events.length
+            : Math.max(0, Math.min(events.length, Number(prog.completedSubEvents && prog.completedSubEvents[day] || 0)));
+          if (completed < events.length) {
+            return { day, eventIndex: completed, eventNumber: completed + 1, event: events[completed] };
+          }
+        }
+        return null;
+      }
+
+      function assignSubEventPart(car, day, eventIndex, newPartId) {
+        const eventsMap = getCarDailySubEvents(car);
+        const event = eventsMap[day] && eventsMap[day][eventIndex];
+        if (!event) return false;
+        const normalizedPartId = PARTS_BY_ID[newPartId] ? newPartId : null;
+        const oldPartId = event.partId || null;
+        if (oldPartId === normalizedPartId) return false;
+        event.partId = normalizedPartId;
+        refreshCarFixedDrops(car);
+        const oldPartName = oldPartId && PARTS_BY_ID[oldPartId] ? PARTS_BY_ID[oldPartId].name : 'Без детали';
+        const newPartName = normalizedPartId && PARTS_BY_ID[normalizedPartId] ? PARTS_BY_ID[normalizedPartId].name : 'Без детали';
+        if (isCurrentUserAdmin()) {
+          state.roleMode = 'admin';
+          markCarEdited(car.id);
+          pushHistory(getCurrentProgress(), `Шаблон: День ${day}, Событие ${eventIndex + 1}: ${oldPartName} → ${newPartName}`);
+          scheduleSave();
+          showToast('Шаблон события обновлён');
+        } else {
+          queuePlayerSuggestion({
+            carId: car.id,
+            fieldType: 'subevent',
+            path: `daily_sub_events.${day}.${eventIndex}.partId`,
+            oldValue: oldPartId,
+            newValue: normalizedPartId,
+            label: `День ${day}, Событие ${eventIndex + 1}: ${oldPartName} → ${newPartName}`
+          });
+          markCarEdited(car.id);
+          scheduleSave();
+        }
+        return true;
+      }
+
       function renderAuditView(car, prog, stats) {
         const fixedList = stats.items.filter((it) => it.fixedRemaining > 0);
         const definitions = normalizeUpgradeDefinitions(car.upgradeDefinitions, car.upgradeStages);
@@ -1962,6 +2072,20 @@
         prog.calculatorWarehouse = clonePartMap(prog.calculatorWarehouse, 0);
         const installed = computeCalculatorInstalled(prog.calculatorGarage);
         const section = state.auditSection || 'garage';
+        const currentEvent = getNextUncompletedEvent(car, prog);
+        const currentEventPartId = currentEvent && currentEvent.event ? (currentEvent.event.partId || '') : '';
+        const currentEventHtml = currentEvent ? `
+          <div class="bg-tg-bg/90 border border-tg-border rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+            <button type="button" data-current-event-complete class="touch-btn flex items-center gap-2.5 text-left flex-1 min-w-0" ${currentEventPartId ? '' : 'disabled'} aria-label="Отметить текущее событие выполненным">
+              <span class="w-5 h-5 rounded-md flex items-center justify-center text-xs font-extrabold shrink-0 border ${currentEventPartId ? 'border-slate-500 text-transparent' : 'border-slate-700 text-transparent opacity-50'}">✓</span>
+              <span class="text-xs font-bold text-white truncate">День ${currentEvent.day} · Событие ${currentEvent.eventNumber} — <span class="text-sky-300">${currentEventPartId && PARTS_BY_ID[currentEventPartId] ? escapeHtml(PARTS_BY_ID[currentEventPartId].name) : 'награда не указана'}</span></span>
+            </button>
+            <select data-current-event-part aria-label="Материал награды текущего события" class="bg-tg-card border border-tg-border rounded-lg px-2 py-1 text-[11px] text-white max-w-[145px] shrink-0 focus:outline-none focus:border-tg-accent">
+              <option value="">— Без детали —</option>
+              ${PARTS_CATALOG.map((part) => `<option value="${part.id}" ${currentEventPartId === part.id ? 'selected' : ''}>${escapeHtml(part.name)}</option>`).join('')}
+            </select>
+          </div>` : `
+          <div class="bg-tg-bg/90 border border-emerald-500/30 rounded-xl px-3 py-2 text-xs font-bold text-emerald-300">Все события отмечены ✓</div>`;
         const rarityOptions = UPGRADE_RARITIES.map((r) => `<option value="${r.key}">${r.label}</option>`).join('');
         const settingsHtml = definitions.map((def, index) => `
           <article class="rounded-xl border border-tg-border bg-tg-bg/80 p-3 space-y-2" data-definition-card="${def.id}">
@@ -2055,6 +2179,7 @@
           <td class="px-3 py-3 text-center text-amber-300 tabular-nums">${summaryTotals.unaccounted}</td>
         </tr>`;
         return `
+          ${currentEventHtml}
           ${fixedList.length ? `<section class="bg-tg-card border border-tg-border rounded-2xl overflow-hidden"><button id="toggleDailyDropsBtn" type="button" aria-expanded="${state.dailyDropsExpanded}" class="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left"><span class="text-xs font-bold text-tg-muted">Фикс-награды из гонок (Будут заработаны)</span><span class="text-xs font-bold text-tg-accent">${state.dailyDropsExpanded?'Скрыть ▲':'Показать ▼'}</span></button>${state.dailyDropsExpanded?`<div class="px-3 pb-3 pt-1 border-t border-tg-border/70 grid grid-cols-2 sm:grid-cols-3 gap-1.5">${fixedList.map(it=>`<div class="bg-tg-bg/80 border border-tg-border/70 rounded-xl px-2.5 py-1.5 flex items-center justify-between text-xs"><span class="truncate text-slate-200">${escapeHtml(it.part.name)}</span><span class="font-extrabold text-sky-300 ml-1.5 shrink-0">${it.fixedRemaining}</span></div>`).join('')}</div>`:''}</section>`:''}
           <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-3">
             <div><h1 class="text-base font-extrabold text-white">Гараж</h1><p class="text-[11px] text-tg-muted">Настройки апов принадлежат шаблону автомобиля. Прогресс и склад ведутся отдельно.</p></div>
@@ -2247,7 +2372,7 @@
           <div class="bg-tg-bg border border-amber-400/40 rounded-xl p-3 space-y-2">
             <div class="flex items-center justify-between gap-2">
               <div class="text-xs font-extrabold text-amber-200">
-                Предпросмотр разбора (${parsed.days} дн., цель ${parsed.targetStars}★)
+                Предпросмотр разбора (${parsed.days} дн., цель «${escapeHtml(getTargetLabel(parsed.targetStars))}»)
               </div>
               <span class="text-[11px] font-bold text-emerald-300">
                 Событий с деталями: ${boundCount} • Норм: ${reqEntries.length}
@@ -2631,19 +2756,53 @@
           const starKey = String(prog.targetStars || 4);
           car.requirementsByStars[starKey] = nextGoals;
           markCarEdited(car.id);
-          pushHistory(prog, `Цели фарма для ${starKey}★ отредактированы`);
+          pushHistory(prog, `Цели фарма для ${getTargetLabel(starKey)} отредактированы`);
           huntGoalEditorOpen = false;
           scheduleSave();
           renderView();
           showToast('Цели фарма сохранены');
         });
+        const toggleTargetNamesBtn = document.getElementById('toggleTargetNamesEditorBtn');
+        if (toggleTargetNamesBtn) toggleTargetNamesBtn.addEventListener('click', () => {
+          targetNamesEditorOpen = !targetNamesEditorOpen;
+          renderView();
+        });
+        const saveTargetNamesBtn = document.getElementById('saveTargetNamesBtn');
+        if (saveTargetNamesBtn) saveTargetNamesBtn.addEventListener('click', () => {
+          const nextLabels = {};
+          let valid = true;
+          document.querySelectorAll('[data-target-label]').forEach((input) => {
+            const key = input.getAttribute('data-target-label');
+            const value = input.value.trim();
+            if (!['3', '4', '5'].includes(key) || !value || value.length > 20) valid = false;
+            else nextLabels[key] = value;
+          });
+          if (!valid || Object.keys(nextLabels).length !== 3) {
+            showToast('Укажите все три названия (до 20 символов)');
+            return;
+          }
+          state.targetLabels = normalizeTargetLabels(nextLabels);
+          targetNamesEditorOpen = false;
+          scheduleSave();
+          renderView();
+          showToast('Названия сохранены');
+        });
+        const resetTargetNamesBtn = document.getElementById('resetTargetNamesBtn');
+        if (resetTargetNamesBtn) resetTargetNamesBtn.addEventListener('click', () => {
+          state.targetLabels = normalizeTargetLabels(null);
+          targetNamesEditorOpen = false;
+          scheduleSave();
+          renderView();
+          showToast('Возвращены названия по умолчанию');
+        });
+
         document.querySelectorAll('.star-target-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
             const star = Number(btn.getAttribute('data-star'));
             if ([3, 4, 5].includes(star)) {
               prog.targetStars = star;
               markCarEdited(car.id);
-              pushHistory(prog, `Цель события изменена на ${star}★`);
+              pushHistory(prog, `Цель события изменена на ${getTargetLabel(star)}`);
               scheduleSave();
               renderView();
             }
@@ -2714,6 +2873,31 @@
       }
 
       function bindAuditEvents(car, prog) {
+        const currentEvent = getNextUncompletedEvent(car, prog);
+        const currentEventSelect = document.querySelector('[data-current-event-part]');
+        if (currentEvent && currentEventSelect) {
+          currentEventSelect.addEventListener('change', () => {
+            assignSubEventPart(car, currentEvent.day, currentEvent.eventIndex, currentEventSelect.value);
+            renderView();
+          });
+        }
+        const currentEventCompleteBtn = document.querySelector('[data-current-event-complete]');
+        if (currentEvent && currentEventCompleteBtn) {
+          currentEventCompleteBtn.addEventListener('click', () => {
+            const eventNow = getNextUncompletedEvent(car, prog);
+            if (!eventNow || eventNow.day !== currentEvent.day || eventNow.eventIndex !== currentEvent.eventIndex) return;
+            const partId = eventNow.event && eventNow.event.partId;
+            if (!PARTS_BY_ID[partId]) { showToast('Сначала укажите материал награды'); return; }
+            applyCompletedEventsUpTo(car, prog, eventNow.day, eventNow.eventIndex + 1);
+            prog.calculatorWarehouse = clonePartMap(prog.calculatorWarehouse, 0);
+            prog.calculatorWarehouse[partId] = (Number(prog.calculatorWarehouse[partId]) || 0) + 1;
+            pushHistory(prog, `Текущее событие: День ${eventNow.day}, Событие ${eventNow.eventNumber} — ${PARTS_BY_ID[partId].name} (+1 в оба склада)`);
+            markCarEdited(car.id);
+            scheduleSave();
+            renderView();
+            showToast(`${PARTS_BY_ID[partId].name}: +1 в оба склада`);
+          });
+        }
         document.querySelectorAll('[data-summary-toggle]').forEach((btn) => btn.addEventListener('click', () => {
           if (btn.dataset.summaryToggle === 'garage') state.summaryGarageExpanded = !state.summaryGarageExpanded;
           if (btn.dataset.summaryToggle === 'calculations') state.summaryCalculationsExpanded = !state.summaryCalculationsExpanded;
@@ -2892,25 +3076,7 @@
             const evNum = Number(sel.getAttribute('data-subevent-select')) || 1;
             const subEventsMap = getCarDailySubEvents(car);
             if (subEventsMap[selectedDay] && subEventsMap[selectedDay][evNum - 1]) {
-              const oldPartId = subEventsMap[selectedDay][evNum - 1].partId || null;
-              const newPartId = sel.value || null;
-              subEventsMap[selectedDay][evNum - 1].partId = newPartId;
-              refreshCarFixedDrops(car);
-
-              const oldPartName = oldPartId && PARTS_BY_ID[oldPartId] ? PARTS_BY_ID[oldPartId].name : 'Без детали';
-              const newPartName = newPartId && PARTS_BY_ID[newPartId] ? PARTS_BY_ID[newPartId].name : 'Без детали';
-
-              queuePlayerSuggestion({
-                carId: car.id,
-                fieldType: 'subevent',
-                path: `daily_sub_events.${selectedDay}.${evNum - 1}.partId`,
-                oldValue: oldPartId,
-                newValue: newPartId,
-                label: `День ${selectedDay}, Событие ${evNum}: ${oldPartName} → ${newPartName}`
-              });
-
-              markCarEdited(car.id);
-              scheduleSave();
+              assignSubEventPart(car, selectedDay, evNum - 1, sel.value || null);
               renderView();
             }
           });
