@@ -17,6 +17,17 @@
 
 ## История
 
+### 2026-12-12 — Auth foundation: server-verified Telegram identity
+
+- **Область:** Supabase migration, Edge Function, документация.
+- **Что изменено:** добавлена миграция для приватной таблицы соответствия `auth.users.id` ↔ существующий `telegram_user_id`; добавлены функции определения текущего Telegram-профиля и серверной регистрации связи; RLS-политики переписаны на Auth JWT и серверную связь; добавлена Edge Function проверки подписи Telegram WebApp `initData`.
+- **Безопасность:** произвольный `x-telegram-user-id` больше не должен считаться источником личности после миграции. Конфликты соответствий отклоняются; объединения прогресса нет. Telegram Bot Token читается только из Edge Function Secret.
+- **Совместимость:** схема личного прогресса и ключ `user_progress.telegram_user_id` сохраняются; существующие записи не переносятся и не изменяются.
+- **Проверки:** фактические столбцы и текущие RLS policies повторно прочитаны из Supabase; migration/Edge Function добавлены в feature-ветку. SQL migration не применялась, Edge Function не развёртывалась, runtime и end-to-end тесты ещё не выполнялись.
+- **Файлы изменены:** `supabase/migrations/20261212235000_email_identity_mapping.sql`, `supabase/functions/verify-telegram-identity/index.ts`, `AUTH_EMAIL_IMPLEMENTATION.md`, `CHANGELOG.md`.
+- **Файлы без изменений:** `index.html`, `admin.html`, production branch `main`, production Supabase Auth/RLS/Edge Functions.
+- **Ограничения:** пока не выполнена миграция обоих HTML-клиентов. Применять SQL сейчас нельзя: существующие клиенты не создают Auth-сессию и потеряют доступ при RLS cutover.
+
 ### 2026-12-08 — UPDATE 7: безопасные действия и перенос фикс-наград
 
 - **Область:** `index.html`.
