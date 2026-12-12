@@ -3787,7 +3787,7 @@
         }
       }
 
-      window.addEventListener('DOMContentLoaded', () => {
+      const startNfsApp = () => {
         try {
           if (window.Telegram && window.Telegram.WebApp) {
             window.Telegram.WebApp.ready();
@@ -3814,7 +3814,9 @@
             renderView();
           });
         }
-      });
+      };
+      if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', startNfsApp, { once: true });
+      else startNfsApp();
     })();
   </script>
 </body>
