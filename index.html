@@ -2808,6 +2808,30 @@
       // =========================================================================
       // 9. ВКЛАДКА 3: ГАЙД / ПОДЕЛИТЬСЯ + ИСТОРИЯ ИЗМЕНЕНИЙ
       // =========================================================================
+      function renderCashLeaderboard(car) {
+        const allDays = getCarDailySubEvents(car);
+        const events = Object.values(allDays).flat();
+        const ranked = events.map((event) => ({
+          event,
+          stats: eventCashCache[event.eventId] && eventCashCache[event.eventId].community
+        })).filter((item) => item.stats && Number(item.stats.attempt_count) > 0)
+          .sort((a, b) => Number(b.stats.average_player_amount || 0) - Number(a.stats.average_player_amount || 0))
+          .slice(0, 5);
+        if (!ranked.length) {
+          return '<section class="bg-tg-bg/60 border border-tg-border rounded-xl p-2.5"><div class="text-[11px] font-bold text-white">Рейтинг заработка</div><div class="text-[10px] text-tg-muted mt-1">Появится после первых записей игроков.</div></section>';
+        }
+        const fmt = (value) => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(Number(value) || 0);
+        return '<section class="bg-tg-bg/60 border border-tg-border rounded-xl p-2.5 space-y-1.5"><div class="text-[11px] font-bold text-white">Самые прибыльные гонки · среднее на игрока</div>' +
+          ranked.map((item, index) => {
+            const dayEntry = Object.entries(allDays).find(([, list]) => list.some((event) => event.eventId === item.event.eventId));
+            const day = dayEntry ? dayEntry[0] : '?';
+            return '<div class="flex items-center justify-between gap-2 text-[10px]"><span class="text-tg-muted min-w-0 truncate">' +
+              (index + 1) + '. День ' + escapeHtml(day) + ' · Событие ' + Number(item.event.num || 0) +
+              '</span><span class="text-emerald-300 font-bold shrink-0">' + fmt(item.stats.average_player_amount) +
+              ' <span class="text-slate-500 font-normal">(' + Number(item.stats.player_count || 0) + ' игр.)</span></span></div>';
+          }).join('') + '</section>';
+      }
+
       function renderEventCashPanel(ev) {
         const eventId = String(ev.eventId || '');
         const data = eventCashCache[eventId] || { community: null, attempts: [] };
@@ -2954,6 +2978,8 @@
                 </button>
               </div>
             </div>
+
+            ${renderCashLeaderboard(car)}
 
             <div class="space-y-1.5 pt-0.5">
               ${dayEvents.map((ev, idx) => {
@@ -3167,7 +3193,7 @@
       }
 
       function loadCashDataForDay(car, day) {
-        const events = getCarDailySubEvents(car)[day] || [];
+        const events = Object.values(getCarDailySubEvents(car)).flat();
         const ids = events.map((event) => event.eventId).filter(Boolean);
         const missing = ids.filter((id) => !Object.prototype.hasOwnProperty.call(eventCashCache, id) && !eventCashLoading[id]);
         if (!missing.length || !CloudStorage.isConfigured()) return;
@@ -3696,12 +3722,21 @@
         if (applyParsedBtn) {
           applyParsedBtn.addEventListener('click', () => {
             if (!pendingParsedGuide) return;
-            const oldSubEvents = JSON.parse(JSON.stringify(car.dailySubEvents || {}));
+            const oldSubEvents = JSON.parse(JSON.stringify(getCarDailySubEvents(car)));
+            const parsedEvents = ensureSubEventIds(pendingParsedGuide.dailySubEvents || {});
             const sk = String(pendingParsedGuide.targetStars || prog.targetStars || 4);
             const oldReqs = JSON.parse(JSON.stringify((car.requirementsByStars && car.requirementsByStars[sk]) || {}));
 
             car.days = normalizeDaysCount(pendingParsedGuide.days, car.days);
-            car.dailySubEvents = pendingParsedGuide.dailySubEvents;
+            car.dailySubEvents = parsedEvents;
+            for (let d = 1; d <= car.days; d++) {
+              const oldList = oldSubEvents[d] || [];
+              const newList = car.dailySubEvents[d] || [];
+              newList.forEach((event, idx) => {
+                if (oldList[idx] && oldList[idx].eventId) event.eventId = oldList[idx].eventId;
+              });
+            }
+            car.dailySubEvents = ensureSubEventIds(car.dailySubEvents);
             car.dailyFixedDrops = computeFixedDropsFromSubEvents(car.days, car.dailySubEvents, pendingParsedGuide.dailyFixedDrops);
 
             for (let d = 1; d <= car.days; d++) {
