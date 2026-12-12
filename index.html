@@ -335,6 +335,28 @@
           .replace(/'/g, '&#39;');
       }
 
+      function createEventId() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+        const bytes = new Uint8Array(16);
+        if (window.crypto && typeof window.crypto.getRandomValues === 'function') window.crypto.getRandomValues(bytes);
+        else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+        bytes[6] = (bytes[6] & 15) | 64;
+        bytes[8] = (bytes[8] & 63) | 128;
+        const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+        return hex.slice(0,8)+'-'+hex.slice(8,12)+'-'+hex.slice(12,16)+'-'+hex.slice(16,20)+'-'+hex.slice(20);
+      }
+
+      function ensureSubEventIds(map) {
+        const source = map && typeof map === 'object' ? map : {};
+        Object.values(source).forEach(list => {
+          if (!Array.isArray(list)) return;
+          list.forEach(event => {
+            if (event && typeof event === 'object' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(event.eventId || ''))) event.eventId = createEventId();
+          });
+        });
+        return source;
+      }
+
       function buildDefaultSubEventsForCar(days, explicitCounts = {}) {
         const safeDays = normalizeDaysCount(days, 7);
         const res = {};
@@ -344,6 +366,7 @@
           const list = [];
           for (let i = 1; i <= count; i++) {
             list.push({
+              eventId: createEventId(),
               num: i,
               title: `Событие ${i}`,
               partId: null
@@ -1088,6 +1111,7 @@
                 event.num = Number(event.num) || index + 1;
                 event.title = event.title || `Событие ${index + 1}`;
                 event.partId = event.partId && PARTS_BY_ID[event.partId] ? event.partId : null;
+                event.eventId = event.eventId || (templateEvent && templateEvent.eventId) || (personalEvent && personalEvent.eventId) || createEventId();
                 mergedList.push(event);
               }
             }
@@ -1174,7 +1198,7 @@
             days: safeDays,
             target_stars: Number(car.targetStars || 4),
             requirements_by_stars: car.requirementsByStars || { '3': {}, '4': {}, '5': {} },
-            daily_sub_events: car.dailySubEvents || {},
+            daily_sub_events: ensureSubEventIds(car.dailySubEvents || {}),
             upgrade_stages: templateStages,
             admin_telegram_id: String(adminTelegramId)
           };
@@ -1514,7 +1538,7 @@
             days: safeDays,
             target_stars: Number(car.targetStars || 4),
             requirements_by_stars: car.requirementsByStars || { '3': emptyPartMap(0), '4': emptyPartMap(0), '5': emptyPartMap(0) },
-            daily_sub_events: car.dailySubEvents || {},
+            daily_sub_events: ensureSubEventIds(car.dailySubEvents || {}),
             upgrade_stages: definitions.map((definition, index) => ({ ...(stages[index] || { id: definition.id, label: definition.name || `Ап ${index + 1}`, starLabel: definition.stars, note: '', parts: emptyPartMap(0), materialCounts: { segment: 0, component: 0, conversion: 0 } }), ...definition }))
           };
           const body = {
@@ -1755,6 +1779,7 @@
             car.dailySubEvents[d] = def[d];
           }
         }
+        ensureSubEventIds(car.dailySubEvents);
         return car.dailySubEvents;
       }
 
@@ -2544,6 +2569,7 @@
               for (let d = 1; d <= days; d++) {
                 if (Array.isArray(jsonPkg.dailySubEvents[d])) {
                   dailySubEvents[d] = jsonPkg.dailySubEvents[d].map((ev, idx) => ({
+                    eventId: ev.eventId || createEventId(),
                     num: Number(ev.num) || idx + 1,
                     title: ev.title || `Событие ${idx + 1}`,
                     partId: ev.partId || resolvePartIdByName(ev.partName || '') || null
@@ -3342,6 +3368,7 @@
             const list = subEventsMap[selectedDay] || [];
             const nextNum = list.length + 1;
             list.push({
+              eventId: createEventId(),
               num: nextNum,
               title: `Событие ${nextNum}`,
               partId: null
@@ -3711,7 +3738,7 @@
             const subEvents = {};
             for (let d = 1; d <= days; d++) {
               const eventInputs = Array.from(document.querySelectorAll(`[data-guide-event^="${d}:"]`));
-              subEvents[d] = eventInputs.map((inp, idx) => ({ num: idx + 1, title: `Событие ${idx + 1}`, partId: PARTS_BY_ID[inp.value] ? inp.value : null }));
+              subEvents[d] = eventInputs.map((inp, idx) => ({ eventId: createEventId(), num: idx + 1, title: `Событие ${idx + 1}`, partId: PARTS_BY_ID[inp.value] ? inp.value : null }));
             }
             const stageHost = document.getElementById('newCarStagesEditor');
             const stageCount = Math.max(1, Math.min(15, Number(stageHost && stageHost.dataset.count || 4)));
