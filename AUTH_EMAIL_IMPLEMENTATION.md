@@ -39,7 +39,7 @@ The currently deployed HTML files still send the caller-controlled `x-telegram-u
 
 ## Verification still required
 
-The migration must be tested on a non-production database with the existing schema/data snapshot before applying it to production. Test player ownership, two separate Auth users, duplicate mapping conflicts, browser magic-link return, email already bound to another user, and admin permissions. The old HTML remains intentionally unchanged in this foundation commit.
+The migration must be tested on a non-production database with the existing schema/data snapshot before applying it to production. Test player ownership, two separate Auth users, duplicate mapping conflicts, browser magic-link return, email already bound to another user, and admin permissions. At the time this checklist was first written, both HTML clients were unchanged; their subsequent Auth migration is documented in the following section.
 
 
 ## Client migration — 2026-12-12
