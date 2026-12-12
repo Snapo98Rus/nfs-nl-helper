@@ -2948,13 +2948,14 @@
       // =========================================================================
       // 10. ПРИМЕНЕНИЕ КАСКАДНОЙ ОТМЕТКИ СОБЫТИЙ ДНЯ
       // =========================================================================
-      function applyCompletedEventsUpTo(car, prog, day, targetCount) {
+      function applyCompletedEventsUpTo(car, prog, day, targetCount, options = {}) {
         const subEventsMap = getCarDailySubEvents(car);
         const dayEvents = subEventsMap[day] || [];
         const clamped = Math.max(0, Math.min(dayEvents.length, targetCount));
         const prevCount = Boolean(prog.completedDays[day])
           ? dayEvents.length
           : Number(prog.completedSubEvents[day] || 0);
+        const syncHuntInventory = options.syncHuntInventory !== false;
 
         prog.completedSubEvents[day] = clamped;
         prog.completedDays[day] = clamped >= dayEvents.length && dayEvents.length > 0;
@@ -2962,7 +2963,7 @@
         if (clamped > prevCount) {
           for (let i = prevCount; i < clamped; i++) {
             const pId = dayEvents[i] && dayEvents[i].partId;
-            if (pId && PARTS_BY_ID[pId]) {
+            if (syncHuntInventory && pId && PARTS_BY_ID[pId]) {
               prog.loggedParts[pId] = (prog.loggedParts[pId] || 0) + 1;
               prog.warehouseStock[pId] = (prog.warehouseStock[pId] || 0) + 1;
             }
@@ -2971,7 +2972,7 @@
         } else if (clamped < prevCount) {
           for (let i = clamped; i < prevCount; i++) {
             const pId = dayEvents[i] && dayEvents[i].partId;
-            if (pId && PARTS_BY_ID[pId]) {
+            if (syncHuntInventory && pId && PARTS_BY_ID[pId]) {
               prog.loggedParts[pId] = Math.max(0, (prog.loggedParts[pId] || 0) - 1);
               prog.warehouseStock[pId] = Math.max(0, (prog.warehouseStock[pId] || 0) - 1);
             }
@@ -3191,14 +3192,14 @@
             if (!eventNow || eventNow.day !== currentEvent.day || eventNow.eventIndex !== currentEvent.eventIndex) return;
             const partId = eventNow.event && eventNow.event.partId;
             if (!PARTS_BY_ID[partId]) { showToast('Сначала укажите материал награды'); return; }
-            applyCompletedEventsUpTo(car, prog, eventNow.day, eventNow.eventIndex + 1);
+            applyCompletedEventsUpTo(car, prog, eventNow.day, eventNow.eventIndex + 1, { syncHuntInventory: false });
             prog.calculatorWarehouse = clonePartMap(prog.calculatorWarehouse, 0);
             prog.calculatorWarehouse[partId] = (Number(prog.calculatorWarehouse[partId]) || 0) + 1;
-            pushHistory(prog, `Текущее событие: День ${eventNow.day}, Событие ${eventNow.eventNumber} — ${PARTS_BY_ID[partId].name} (+1 в оба склада)`);
+            pushHistory(prog, `Текущее событие: День ${eventNow.day}, Событие ${eventNow.eventNumber} — ${PARTS_BY_ID[partId].name} (+1 на склад калькулятора)`);
             markCarEdited(car.id);
             scheduleSave({ progress: true });
             renderView();
-            showToast(`${PARTS_BY_ID[partId].name}: +1 в оба склада`);
+            showToast(`${PARTS_BY_ID[partId].name}: +1 на склад калькулятора`);
           });
         }
         document.querySelectorAll('[data-summary-toggle]').forEach((btn) => btn.addEventListener('click', () => {
