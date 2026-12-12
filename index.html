@@ -854,6 +854,7 @@
               );
               p.calculatorGarage = normalizeCalculatorGarage(p.calculatorGarage);
               p.calculatorWarehouse = clonePartMap(p.calculatorWarehouse, 0);
+              p.eventCompleted = Boolean(p.eventCompleted) || isProgressAtGoal(c, p);
               c.upgradeDefinitions = normalizeUpgradeDefinitions(c.upgradeDefinitions, c.upgradeStages);
             }
           }
@@ -1237,6 +1238,12 @@
           return false;
         }
 
+        function isProgressAtGoal(car, progress) {
+          if (!car || !progress) return false;
+          const stats = computeEventStats(car, progress);
+          return stats.totalNeededToFarm > 0 && stats.progressPercent >= 100;
+        }
+
         function isProgressRecordActive(progress) {
           if (!progress || typeof progress !== 'object' || progress.eventCompleted === true) return false;
           if (Array.isArray(progress.actionHistory) && progress.actionHistory.length > 0) return true;
@@ -1347,6 +1354,8 @@
               calculatorGarage: normalizeCalculatorGarage(row.custom_overrides && row.custom_overrides.calculatorGarage),
               calculatorWarehouse: clonePartMap(row.custom_overrides && row.custom_overrides.calculatorWarehouse, 0)
             };
+            appState.progressByCar[carId].eventCompleted = Boolean(row.custom_overrides && row.custom_overrides.eventCompleted)
+              || isProgressAtGoal(carObj, appState.progressByCar[carId]);
           }
 
           if (appState.selectedCarId && !appState.cars.some((c) => String(c.id) === String(appState.selectedCarId))) {
@@ -1362,7 +1371,7 @@
           }
           for (const row of cloudPayload.progressRows || []) {
             const carId = String(row.car_id || '');
-            if (carId && isCloudProgressActive(row)) activeCarIds.add(carId);
+            if (carId && isCloudProgressActive(row) && !(appState.progressByCar[carId] && appState.progressByCar[carId].eventCompleted)) activeCarIds.add(carId);
           }
           appState.editedCarIds = (appState.cars || [])
             .filter((car) => activeCarIds.has(String(car.id)))
