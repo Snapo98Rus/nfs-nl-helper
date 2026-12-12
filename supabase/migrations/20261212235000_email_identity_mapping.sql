@@ -2,7 +2,7 @@
 -- Additive migration. Apply only during coordinated client cutover.
 create schema if not exists private;
 revoke all on schema private from public, anon, authenticated;
-grant usage on schema private to authenticated, service_role;
+grant usage on schema private to service_role;
 
 create table if not exists private.telegram_profiles (
   telegram_user_id text primary key,
