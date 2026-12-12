@@ -6,6 +6,7 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <title>NFS No Limits — Админка шаблонов и модерации</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -132,7 +133,7 @@
   </div>
 
   <script>
-    (function () {
+    (async function () {
       'use strict';
 
       const ADMIN_TELEGRAM_ID = '697614248';
@@ -186,30 +187,65 @@
         upgrade_stage: { label: 'Этап апа', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30' }
       };
 
-      function detectUserId() {
-        try {
-          const webApp = window.Telegram && window.Telegram.WebApp;
-          const tgUser = webApp && webApp.initDataUnsafe && webApp.initDataUnsafe.user;
-          if (tgUser && tgUser.id) return String(tgUser.id);
-          const rawInitData = webApp && webApp.initData;
-          if (rawInitData) {
-            const params = new URLSearchParams(rawInitData);
-            const userJson = params.get('user');
-            if (userJson) {
-              const parsedUser = JSON.parse(userJson);
-              if (parsedUser && parsedUser.id) return String(parsedUser.id);
-            }
+
+      const NFS_AUTH = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+      window.__NFS_AUTH_ACCESS_TOKEN = null;
+      window.__NFS_AUTH_TELEGRAM_USER_ID = null;
+      function showAdminBrowserLogin(message) {
+        document.body.innerHTML = '<main class="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4"><section class="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900 p-5 space-y-4"><div class="text-xl font-extrabold">NFS No Limits · Админка</div><p class="text-sm text-slate-300">Вход по email, привязанному к Telegram-профилю администратора.</p><form id="nfsAdminLoginForm" class="space-y-3"><input id="nfsAdminLoginEmail" type="email" required autocomplete="email" placeholder="name@example.com" class="w-full rounded-xl border border-slate-600 bg-slate-950 px-3 py-3 text-sm text-white"><button id="nfsAdminLoginSubmit" type="submit" class="w-full rounded-xl bg-amber-400 px-3 py-3 text-sm font-bold text-slate-950">Получить ссылку</button></form><p id="nfsAdminLoginStatus" class="text-xs text-amber-200"></p></section></main>';
+        const status = document.getElementById("nfsAdminLoginStatus"); status.textContent = message || "";
+        document.getElementById("nfsAdminLoginForm").addEventListener("submit", async (event) => {
+          event.preventDefault();
+          const email = document.getElementById("nfsAdminLoginEmail").value.trim();
+          const button = document.getElementById("nfsAdminLoginSubmit"); button.disabled = true; status.textContent = "Отправляем письмо…";
+          try {
+            const result = await NFS_AUTH.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: window.location.origin + window.location.pathname } });
+            if (result.error) throw result.error;
+            status.textContent = "Проверьте почту и откройте ссылку на этом устройстве.";
+          } catch (error) { status.textContent = error.message || "Ошибка отправки."; }
+          finally { button.disabled = false; }
+        });
+      }
+      async function initializeNfsAdminAuth() {
+        const sessionResult = await NFS_AUTH.auth.getSession();
+        if (sessionResult.error) throw sessionResult.error;
+        let session = sessionResult.data.session;
+        const webApp = window.Telegram && window.Telegram.WebApp;
+        const initData = webApp && webApp.initData;
+        if (initData) {
+          if (!session) {
+            const anon = await NFS_AUTH.auth.signInAnonymously();
+            if (anon.error) throw anon.error;
+            session = anon.data.session;
           }
-        } catch (_) {}
-        try {
-          const urlId = new URLSearchParams(window.location.search).get('tg_id');
-          if (urlId && urlId.trim()) return String(urlId).trim();
-        } catch (_) {}
-        try {
-          const dbg = localStorage.getItem('nfs_debug_tg_id');
-          if (dbg) return String(dbg);
-        } catch (_) {}
-        return 'local_player';
+          const response = await fetch(SUPABASE_URL + "/functions/v1/verify-telegram-identity", {
+            method: "POST",
+            headers: { apikey: SUPABASE_ANON_KEY, Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
+            body: JSON.stringify({ initData })
+          });
+          const verified = await response.json().catch(() => ({}));
+          if (!response.ok || !verified.telegramUserId) throw new Error(verified.error || "Telegram не подтверждён.");
+          window.__NFS_AUTH_TELEGRAM_USER_ID = String(verified.telegramUserId);
+        } else if (session) {
+          const mapping = await NFS_AUTH.rpc("current_telegram_user_id");
+          if (mapping.error) throw mapping.error;
+          if (!mapping.data) {
+            await NFS_AUTH.auth.signOut();
+            showAdminBrowserLogin("Email не привязан к Telegram-профилю."); return false;
+          }
+          window.__NFS_AUTH_TELEGRAM_USER_ID = String(mapping.data);
+        } else { showAdminBrowserLogin(""); return false; }
+        window.__NFS_AUTH_ACCESS_TOKEN = session.access_token;
+        NFS_AUTH.auth.onAuthStateChange((_event, nextSession) => { window.__NFS_AUTH_ACCESS_TOKEN = nextSession ? nextSession.access_token : null; });
+        return true;
+      }
+      try { if (!(await initializeNfsAdminAuth())) return; }
+      catch (error) { showAdminBrowserLogin(error.message || "Ошибка авторизации."); return; }
+
+      function detectUserId() {
+        const verifiedId = window.__NFS_AUTH_TELEGRAM_USER_ID;
+        if (!verifiedId) throw new Error("Telegram identity is not verified");
+        return String(verifiedId);
       }
 
       const CURRENT_USER_ID = detectUserId();
@@ -287,8 +323,7 @@
         return {
           'Content-Type': 'application/json',
           apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-          'x-telegram-user-id': String(CURRENT_USER_ID),
+          Authorization: `Bearer ${window.__NFS_AUTH_ACCESS_TOKEN || SUPABASE_ANON_KEY}`,
           ...extra
         };
       }
