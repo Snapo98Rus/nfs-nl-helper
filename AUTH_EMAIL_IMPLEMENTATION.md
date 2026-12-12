@@ -40,3 +40,27 @@ The currently deployed HTML files still send the caller-controlled `x-telegram-u
 ## Verification still required
 
 The migration must be tested on a non-production database with the existing schema/data snapshot before applying it to production. Test player ownership, two separate Auth users, duplicate mapping conflicts, browser magic-link return, email already bound to another user, and admin permissions. The old HTML remains intentionally unchanged in this foundation commit.
+
+
+## Client migration — 2026-12-12
+
+The player and admin pages now contain the first client-side Auth integration:
+
+- Both pages load the Supabase JS UMD client and restore a persistent Auth session.
+- Telegram launches create an anonymous Auth session when needed, then send the raw `Telegram.WebApp.initData` to `verify-telegram-identity`. The app uses the Telegram ID returned by the verified server response.
+- Browser launches require an existing Auth session. If none exists, the page offers passwordless email sign-in with `shouldCreateUser: false`; an authenticated user without a Telegram mapping is signed out and refused access.
+- The player page adds an «Аккаунт» action that calls `auth.updateUser({ email })` on the existing Auth user; it does not create another player profile.
+- Both clients now send the Auth access token in the Authorization header and no longer send `x-telegram-user-id`. URL/localStorage identity fallbacks were removed from the authorization path. The admin link no longer passes a Telegram ID in the URL.
+- The original player localStorage key continues to use the verified canonical Telegram ID, preserving the existing local progress namespace.
+
+### Static verification completed
+- Both updated HTML files were fetched again from the feature branch.
+- Each file contains two inline JavaScript blocks; both blocks pass JavaScript syntax compilation using `new Function`.
+- Confirmed in both files: no `initDataUnsafe` identity use, no `x-telegram-user-id` request header, and no debug-ID fallback.
+- DOM-ready handling was adjusted so the async Auth bootstrap cannot miss the `DOMContentLoaded` event.
+
+### Not yet verified / not deployed
+- The SQL migration has not been applied; the Edge Function has not been deployed.
+- Supabase Auth settings (anonymous sign-ins, manual identity linking, email confirmations, redirect allow-list) and custom SMTP have not been configured or verified.
+- Browser magic-link delivery, Telegram HMAC against a live launch, RLS ownership, admin access, and progress sync have not been end-to-end tested.
+- The project remains on the pre-cutover production schema. Do not deploy these HTML files as production until the migration and Edge Function are installed and the complete test sequence passes.
