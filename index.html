@@ -996,6 +996,73 @@
           };
         }
 
+        async function fetchEventCashData(eventIds) {
+          const ids = Array.from(new Set((eventIds || []).filter((id) => /^[0-9a-f-]{36}$/i.test(String(id)))));
+          if (!ids.length) return {};
+          const headers = buildHeaders(TELEGRAM_USER_ID);
+          const [statsRes, ownRes] = await Promise.all([
+            fetch(`${SUPABASE_URL}/rest/v1/rpc/get_event_cash_stats`, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({ p_event_ids: ids })
+            }),
+            fetch(`${SUPABASE_URL}/rest/v1/event_cash_attempts?select=id,event_id,amount,created_at&event_id=in.(${ids.join(',')})&order=created_at.desc`, { headers })
+          ]);
+          if (!statsRes.ok) throw new Error(`Статистика сообщества HTTP ${statsRes.status}`);
+          if (!ownRes.ok) throw new Error(`Личные попытки HTTP ${ownRes.status}`);
+          const [communityRows, ownRows] = await Promise.all([statsRes.json(), ownRes.json()]);
+          const result = {};
+          ids.forEach((id) => { result[id] = { community: null, attempts: [] }; });
+          (Array.isArray(communityRows) ? communityRows : []).forEach((row) => {
+            if (result[row.event_id]) result[row.event_id].community = row;
+          });
+          (Array.isArray(ownRows) ? ownRows : []).forEach((row) => {
+            if (result[row.event_id]) result[row.event_id].attempts.push(row);
+          });
+          return result;
+        }
+
+        async function addEventCashAttempt(eventId, amount, attemptId) {
+          const res = await fetch(`${SUPABASE_URL}/rest/v1/event_cash_attempts`, {
+            method: 'POST',
+            headers: buildHeaders(TELEGRAM_USER_ID, { Prefer: 'return=minimal' }),
+            body: JSON.stringify({
+              id: attemptId,
+              event_id: eventId,
+              telegram_user_id: String(TELEGRAM_USER_ID),
+              amount
+            })
+          });
+          if (!res.ok) {
+            const detail = await res.text().catch(() => '');
+            if (detail.includes('Maximum 24 attempts')) throw new Error('Достигнут лимит попыток для этой гонки');
+            throw new Error(`Не удалось сохранить сумму (${res.status}): ${detail}`);
+          }
+        }
+
+        async function updateEventCashAttempt(attemptId, amount) {
+          const res = await fetch(`${SUPABASE_URL}/rest/v1/event_cash_attempts?id=eq.${encodeURIComponent(attemptId)}`, {
+            method: 'PATCH',
+            headers: buildHeaders(TELEGRAM_USER_ID, { Prefer: 'return=minimal' }),
+            body: JSON.stringify({ amount })
+          });
+          if (!res.ok) {
+            const detail = await res.text().catch(() => '');
+            throw new Error(`Не удалось исправить попытку (${res.status}): ${detail}`);
+          }
+        }
+
+        async function deleteEventCashAttempt(attemptId) {
+          const res = await fetch(`${SUPABASE_URL}/rest/v1/event_cash_attempts?id=eq.${encodeURIComponent(attemptId)}`, {
+            method: 'DELETE',
+            headers: buildHeaders(TELEGRAM_USER_ID, { Prefer: 'return=minimal' })
+          });
+          if (!res.ok) {
+            const detail = await res.text().catch(() => '');
+            throw new Error(`Не удалось удалить попытку (${res.status}): ${detail}`);
+          }
+        }
+
         function updateBadge(statusText, tone = 'ok') {
           const badge = document.getElementById('saveBadge');
           if (!badge) return;
@@ -1658,6 +1725,10 @@
           initAndSync,
           syncDebounced,
           flushOutbox,
+          fetchEventCashData,
+          addEventCashAttempt,
+          updateEventCashAttempt,
+          deleteEventCashAttempt,
           submitTemplateSuggestion,
           submitNewCarSuggestion,
           removePendingCarSuggestion,
@@ -1667,6 +1738,9 @@
 
       let state = loadState();
       let pendingParsedGuide = null;
+      const eventCashCache = {};
+      const eventCashLoading = {};
+      const expandedCashStats = {};
       let saveTimer = null;
       let pendingSyncOptions = {};
       let huntSortMode = 'remaining';
