@@ -17,6 +17,17 @@
 
 ## История
 
+### 2026-12-12 — Auth client migration (feature branch)
+
+- **Область:** `index.html`, `admin.html`, документация.
+- **Что изменено:** оба клиента восстанавливают Supabase Auth-сессию; Telegram запускает анонимную сессию и отправляет raw `initData` на серверную проверку; браузер предлагает magic-link/OTP только с `shouldCreateUser: false`; неподвязанный email-профиль не допускается. В главной странице добавлена кнопка «Аккаунт» для привязки email к текущему Auth-пользователю через `updateUser({ email })`.
+- **Безопасность:** оба клиента используют JWT access token в Authorization и больше не отправляют `x-telegram-user-id`; удалены пути авторизации через `initDataUnsafe`, URL `tg_id` и debug localStorage. ID для существующего localStorage пространства берётся только из серверно подтверждённой Telegram-связи.
+- **Совместимость:** формат личных данных, ключи материалов, сериализация прогресса и ключ localStorage по Telegram ID не менялись.
+- **Проверки:** повторный fetch файлов с feature branch; оба inline JS-блока в каждом HTML прошли синтаксическую компиляцию через `new Function`; проверены отсутствие header spoofing и legacy identity fallbacks. Полноценные browser/Telegram/Auth/SMTP/RLS тесты не выполнялись.
+- **Файлы изменены:** `index.html`, `admin.html`, `AUTH_EMAIL_IMPLEMENTATION.md`, `CHANGELOG.md`.
+- **Файлы без изменений:** production branch `main`, production schema/RLS/Auth settings, deployed Edge Functions.
+- **Ограничения:** миграция и Edge Function ещё не установлены в Supabase; HTML на feature branch не готов к production deployment до настройки Auth/SMTP/secret и end-to-end проверки.
+
 ### 2026-12-12 — Auth foundation: server-verified Telegram identity
 
 - **Область:** Supabase migration, Edge Function, документация.
