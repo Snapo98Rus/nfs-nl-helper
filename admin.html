@@ -242,6 +242,28 @@
         return `${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
       }
 
+      function createEventId() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+        const bytes = new Uint8Array(16);
+        if (window.crypto && typeof window.crypto.getRandomValues === 'function') window.crypto.getRandomValues(bytes);
+        else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+        bytes[6] = (bytes[6] & 15) | 64;
+        bytes[8] = (bytes[8] & 63) | 128;
+        const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+        return hex.slice(0,8)+'-'+hex.slice(8,12)+'-'+hex.slice(12,16)+'-'+hex.slice(16,20)+'-'+hex.slice(20);
+      }
+
+      function ensureSubEventIds(map) {
+        const source = map && typeof map === 'object' ? map : {};
+        Object.values(source).forEach(list => {
+          if (!Array.isArray(list)) return;
+          list.forEach(event => {
+            if (event && typeof event === 'object' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(event.eventId || ''))) event.eventId = createEventId();
+          });
+        });
+        return source;
+      }
+
       function emptyPartMap(def = 0) {
         const m = {};
         for (const p of PARTS_CATALOG) m[p.id] = def;
@@ -265,6 +287,7 @@
         for (let d = 1; d <= days; d++) {
           const cnt = Number(counts[d] || 6);
           res[d] = Array.from({ length: cnt }, (_, i) => ({
+            eventId: createEventId(),
             num: i + 1,
             title: `Событие ${i + 1}`,
             partId: null
@@ -364,7 +387,7 @@
           days: Number(tpl.days) === 5 ? 5 : 7,
           target_stars: Number(tpl.target_stars || 4),
           requirements_by_stars: tpl.requirements_by_stars || { '3': {}, '4': {}, '5': {} },
-          daily_sub_events: tpl.daily_sub_events || {},
+          daily_sub_events: ensureSubEventIds(tpl.daily_sub_events || {}),
           upgrade_stages: tpl.upgrade_stages || [],
           admin_telegram_id: String(ADMIN_TELEGRAM_ID),
           updated_at: new Date().toISOString()
@@ -917,7 +940,7 @@
             const days = Number(tpl.days === 5 ? 5 : 7);
             const clampedDay = Math.min(days, Math.max(1, Number(selectedDay || 1)));
             const nextTpl = JSON.parse(JSON.stringify(tpl));
-            nextTpl.daily_sub_events = nextTpl.daily_sub_events || buildDefaultSubEvents(days);
+            nextTpl.daily_sub_events = ensureSubEventIds(nextTpl.daily_sub_events || buildDefaultSubEvents(days));
             const list = nextTpl.daily_sub_events[clampedDay] || buildDefaultSubEvents(days)[clampedDay];
             document.querySelectorAll('.adm-ev-select').forEach((sel) => {
               const idx = Number(sel.getAttribute('data-ev-idx'));
@@ -966,7 +989,7 @@
             if (!tpl || !parsedPreview) return;
             const nextTpl = JSON.parse(JSON.stringify(tpl));
             nextTpl.days = parsedPreview.days;
-            nextTpl.daily_sub_events = parsedPreview.dailySubEvents;
+            nextTpl.daily_sub_events = ensureSubEventIds(parsedPreview.dailySubEvents || {});
             if (Object.values(parsedPreview.requirements).some((v) => v > 0)) {
               nextTpl.requirements_by_stars = nextTpl.requirements_by_stars || {};
               nextTpl.requirements_by_stars[selectedStar] = parsedPreview.requirements;
