@@ -39,3 +39,13 @@ Production branch: main (not modified)
 
 ## Safety boundary
 No production database DDL, RLS policy changes, Auth settings, Edge Function deployments, or production-branch edits were performed during this audit. Implementation and verification will be developed on the working branch first. Production changes must be additive and tested against a backup/export before rollout.
+
+
+## Backup completed — 2026-12-12
+- Source files `index.html` and `admin.html` are preserved in `backups/pre-email-auth-2026-12-12/` on the working branch.
+- A database-side snapshot schema `backup_20261212` was created in the Supabase project.
+- Data copies: `backup_20261212.cars_templates` (6 rows), `backup_20261212.user_progress` (10 rows), and `backup_20261212.template_suggestions` (122 rows).
+- Row counts and MD5 checksums were compared against the live tables; all three checksums match exactly.
+- `backup_20261212.schema_snapshot` stores column definitions, constraints, RLS policies, public function definitions, triggers, and indexes.
+- This is an in-database rollback snapshot, not an off-site physical/logical database dump. The repository is public, so player records and Telegram identifiers were deliberately not uploaded to GitHub.
+- The Supabase organization is on the Free plan; Supabase documents that automated daily backups are for Pro, Team, and Enterprise. A portable external dump still needs to be created using Supabase CLI `db dump` from a trusted machine with the database connection string. Do not share the database password in chat.
