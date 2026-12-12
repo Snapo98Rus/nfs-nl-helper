@@ -190,6 +190,7 @@ for delete to authenticated using (public.is_template_admin(car_id));
 
 revoke all on public.user_progress from anon;
 grant select, insert, update, delete on public.user_progress to authenticated;
+revoke insert, update, delete on public.cars_templates from anon;
 grant select on public.cars_templates to anon, authenticated;
 grant insert, update, delete on public.cars_templates to authenticated;
 revoke all on public.template_suggestions from anon;
