@@ -2808,6 +2808,57 @@
       // =========================================================================
       // 9. ВКЛАДКА 3: ГАЙД / ПОДЕЛИТЬСЯ + ИСТОРИЯ ИЗМЕНЕНИЙ
       // =========================================================================
+      function renderEventCashPanel(ev) {
+        const eventId = String(ev.eventId || '');
+        const data = eventCashCache[eventId] || { community: null, attempts: [] };
+        const attempts = Array.isArray(data.attempts) ? data.attempts : [];
+        const amounts = attempts.map((item) => Number(item.amount)).filter((value) => Number.isFinite(value));
+        const average = amounts.length ? amounts.reduce((sum, value) => sum + value, 0) / amounts.length : null;
+        const minimum = amounts.length ? Math.min(...amounts) : null;
+        const maximum = amounts.length ? Math.max(...amounts) : null;
+        const community = data.community;
+        const expanded = Boolean(expandedCashStats[eventId]);
+        const lastAmount = attempts.length ? Number(attempts[0].amount) : '';
+        const fmt = (value) => value === null || value === undefined || !Number.isFinite(Number(value))
+          ? '—'
+          : new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(Number(value));
+        let html = '<form data-cash-form="' + escapeHtml(eventId) + '" class="flex items-center gap-2">' +
+          '<input type="number" min="1" max="1000000" step="1" data-cash-input="' + escapeHtml(eventId) + '" value="' + (lastAmount === '' ? '' : escapeHtml(lastAmount)) + '" placeholder="Деньги за слив" aria-label="Деньги за попытку" class="min-w-0 flex-1 w-24 bg-tg-card border border-tg-border rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400" />' +
+          '<button type="submit" class="touch-btn shrink-0 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-extrabold">+ Попытка</button>' +
+          '</form>' +
+          '<button type="button" data-cash-stats-toggle="' + escapeHtml(eventId) + '" class="text-left flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]">' +
+          '<span class="text-emerald-300">Ты: ' + (average === null ? '—' : fmt(average)) + ' ср. · ' + amounts.length + ' попыт.</span>' +
+          '<span class="text-slate-500">Сообщество: ' + (community ? fmt(community.average_amount) + ' ср. · ' + Number(community.player_count || 0) + ' игр.' : 'пока нет данных') + '</span>' +
+          '<span class="text-tg-muted">' + (expanded ? 'Скрыть' : 'Подробнее') + '</span>' +
+          '</button>';
+        if (expanded) {
+          html += '<div class="rounded-lg bg-tg-card/80 border border-tg-border p-2 space-y-2">' +
+            '<div class="grid grid-cols-2 gap-2 text-[10px]">' +
+            '<div class="space-y-0.5"><div class="font-bold text-emerald-300">Твоя статистика</div>' +
+            '<div class="text-tg-muted">Среднее: <b class="text-white">' + fmt(average) + '</b></div>' +
+            '<div class="text-tg-muted">Мин / макс: <b class="text-white">' + fmt(minimum) + ' / ' + fmt(maximum) + '</b></div>' +
+            '<div class="text-tg-muted">Попыток: <b class="text-white">' + amounts.length + '</b></div></div>' +
+            '<div class="space-y-0.5"><div class="font-bold text-slate-400">Статистика сообщества</div>' +
+            '<div class="text-tg-muted">Среднее за попытку: <b class="text-slate-300">' + fmt(community && community.average_amount) + '</b></div>' +
+            '<div class="text-tg-muted">Среднее по игрокам: <b class="text-slate-300">' + fmt(community && community.average_player_amount) + '</b></div>' +
+            '<div class="text-tg-muted">Медиана: <b class="text-slate-300">' + fmt(community && community.median_amount) + '</b></div>' +
+            '<div class="text-tg-muted">Мин / макс: <b class="text-slate-300">' + fmt(community && community.min_amount) + ' / ' + fmt(community && community.max_amount) + '</b></div>' +
+            '<div class="text-tg-muted">Игроков / попыток: <b class="text-slate-300">' + (community ? Number(community.player_count || 0) + ' / ' + Number(community.attempt_count || 0) : '0 / 0') + '</b></div></div></div>';
+          if (attempts.length) {
+            html += '<div class="border-t border-tg-border pt-2 space-y-1"><div class="text-[10px] font-bold text-tg-muted">Твои записи · можно исправить или удалить</div>';
+            html += attempts.map((attempt) =>
+              '<div class="flex items-center gap-1.5">' +
+              '<input type="number" min="1" max="1000000" step="1" data-cash-edit-input="' + escapeHtml(attempt.id) + '" value="' + Number(attempt.amount) + '" class="min-w-0 flex-1 w-20 bg-tg-bg border border-tg-border rounded-md px-2 py-1 text-[10px] text-white" />' +
+              '<button type="button" data-cash-update="' + escapeHtml(attempt.id) + '" data-cash-event="' + escapeHtml(eventId) + '" class="touch-btn px-2 py-1 rounded-md bg-sky-500/15 text-sky-300 text-[10px] font-bold">Сохранить</button>' +
+              '<button type="button" data-cash-delete="' + escapeHtml(attempt.id) + '" data-cash-event="' + escapeHtml(eventId) + '" class="touch-btn px-2 py-1 rounded-md bg-rose-500/15 text-rose-300 text-[10px] font-bold">×</button></div>'
+            ).join('');
+            html += '</div>';
+          }
+          html += '</div>';
+        }
+        return html;
+      }
+
       function renderGuideView(car, prog) {
         const days = normalizeDaysCount(car.days, 7);
         const selectedDay = Math.min(days, Math.max(1, Number(prog.selectedDay || 1)));
@@ -2910,32 +2961,34 @@
                 const isDone = allDayDone || evNum <= completedCount;
                 const part = ev.partId ? PARTS_BY_ID[ev.partId] : null;
                 return `
-                  <div class="bg-tg-bg/90 border ${isDone ? 'border-emerald-500/35' : 'border-tg-border'} rounded-xl px-3 py-2 flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      data-subevent-num="${evNum}"
-                      class="subevent-check-btn touch-btn flex items-center gap-2.5 text-left flex-1 min-w-0"
-                    >
-                      <span class="w-5 h-5 rounded-md flex items-center justify-center text-xs font-extrabold shrink-0 ${
-                        isDone
-                          ? 'bg-emerald-400 text-slate-950'
-                          : 'border border-slate-500 text-transparent'
-                      }">✓</span>
-                      <span class="text-xs font-bold ${isDone ? 'text-emerald-200' : 'text-white'} truncate">
-                        Событие ${evNum} — <span class="${part ? 'text-sky-300' : 'text-tg-muted font-normal'}">${part ? escapeHtml(part.name) : 'деталь не указана'}</span>
-                      </span>
-                    </button>
-
-                    <select
-                      data-subevent-select="${evNum}"
-                      aria-label="Деталь для события ${evNum}"
-                      class="subevent-part-select bg-tg-card border border-tg-border rounded-lg px-2 py-1 text-[11px] text-white max-w-[165px] shrink-0 focus:outline-none focus:border-tg-accent"
-                    >
-                      <option value="">— Без детали —</option>
-                      ${PARTS_CATALOG.map((p) => `
-                        <option value="${p.id}" ${ev.partId === p.id ? 'selected' : ''}>${escapeHtml(p.name)}</option>
-                      `).join('')}
-                    </select>
+                  <div class="bg-tg-bg/90 border ${isDone ? 'border-emerald-500/35' : 'border-tg-border'} rounded-xl px-3 py-2 flex flex-col gap-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        data-subevent-num="${evNum}"
+                        class="subevent-check-btn touch-btn flex items-center gap-2.5 text-left flex-1 min-w-0"
+                      >
+                        <span class="w-5 h-5 rounded-md flex items-center justify-center text-xs font-extrabold shrink-0 ${
+                          isDone
+                            ? 'bg-emerald-400 text-slate-950'
+                            : 'border border-slate-500 text-transparent'
+                        }">✓</span>
+                        <span class="text-xs font-bold ${isDone ? 'text-emerald-200' : 'text-white'} truncate">
+                          Событие ${evNum} — <span class="${part ? 'text-sky-300' : 'text-tg-muted font-normal'}">${part ? escapeHtml(part.name) : 'деталь не указана'}</span>
+                        </span>
+                      </button>
+                      <select
+                        data-subevent-select="${evNum}"
+                        aria-label="Деталь для события ${evNum}"
+                        class="subevent-part-select bg-tg-card border border-tg-border rounded-lg px-2 py-1 text-[11px] text-white max-w-[165px] shrink-0 focus:outline-none focus:border-tg-accent"
+                      >
+                        <option value="">— Без детали —</option>
+                        ${PARTS_CATALOG.map((p) => `
+                          <option value="${p.id}" ${ev.partId === p.id ? 'selected' : ''}>${escapeHtml(p.name)}</option>
+                        `).join('')}
+                      </select>
+                    </div>
+                    ${renderEventCashPanel(ev)}
                   </div>
                 `;
               }).join('')}
