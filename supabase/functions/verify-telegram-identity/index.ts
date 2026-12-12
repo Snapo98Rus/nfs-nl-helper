@@ -40,9 +40,8 @@ async function verifyTelegramInitData(initData: string, botToken: string) {
   if (authDate > now + 30 || now - authDate > 86400) throw new Error("expired_init_data");
 
   params.delete("hash");
-  params.delete("signature");
   const checkString = Array.from(params.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
     .map(([key, value]) => `${key}=${value}`)
     .join("\n");
   const secretKey = await hmac(new TextEncoder().encode("WebAppData"), botToken);
