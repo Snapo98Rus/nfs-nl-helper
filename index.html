@@ -739,6 +739,7 @@
           loggedParts: emptyPartMap(0),
           warehouseStock: emptyPartMap(0),
           checkedConversions: {},
+          eventCompleted: false,
           completedDays: {},
           completedSubEvents: {},
           actionHistory: [],
@@ -1028,7 +1029,8 @@
             // Состояние калькулятора сохраняется для активного прохождения,
             // а обработчик «Обнулить» очищает его перед отправкой.
             calculatorGarage: normalizeCalculatorGarage(prog && prog.calculatorGarage),
-            calculatorWarehouse: clonePartMap(prog && prog.calculatorWarehouse, 0)
+            calculatorWarehouse: clonePartMap(prog && prog.calculatorWarehouse, 0),
+            eventCompleted: Boolean(prog && prog.eventCompleted)
           };
         }
 
@@ -1236,7 +1238,7 @@
         }
 
         function isProgressRecordActive(progress) {
-          if (!progress || typeof progress !== 'object') return false;
+          if (!progress || typeof progress !== 'object' || progress.eventCompleted === true) return false;
           if (Array.isArray(progress.actionHistory) && progress.actionHistory.length > 0) return true;
           return [
             progress.loggedParts,
@@ -1250,7 +1252,7 @@
         }
 
         function isCloudProgressActive(row) {
-          if (!row || typeof row !== 'object') return false;
+          if (!row || typeof row !== 'object' || Boolean(row.custom_overrides && row.custom_overrides.eventCompleted)) return false;
           if (Array.isArray(row.action_history) && row.action_history.length > 0) return true;
           const overrides = row.custom_overrides && typeof row.custom_overrides === 'object'
             ? row.custom_overrides
@@ -1336,6 +1338,7 @@
               completedDays: row.completed_days || {},
               completedSubEvents: row.completed_sub_events || {},
               actionHistory: Array.isArray(row.action_history) ? row.action_history : [],
+              eventCompleted: Boolean(row.custom_overrides && row.custom_overrides.eventCompleted),
               // Этапы апгрейда — часть общего шаблона, а не личного прогресса.
               // После одобрения обновления берём актуальную версию из car template.
               upgradeStages: normalizeUpgradeStagesList(carObj.upgradeStages, carObj.days),
@@ -1701,6 +1704,8 @@
       }
 
       function markCarEdited(carId) {
+        const progress = state.progressByCar && state.progressByCar[carId];
+        if (progress) progress.eventCompleted = false;
         if (!Array.isArray(state.editedCarIds)) state.editedCarIds = [];
         if (!state.editedCarIds.some((id) => String(id) === String(carId))) {
           state.editedCarIds.unshift(carId);
@@ -1879,7 +1884,11 @@
           const selectedCar = state.cars.find((c) => String(c.id) === String(state.selectedCarId)) || null;
           const editedCars = allEditedCars.filter((c) => !selectedCar || String(c.id) !== String(selectedCar.id));
           const selectedCarStarted = Boolean(selectedCar && allEditedCars.some((c) => String(c.id) === String(selectedCar.id)));
-          const availableCars = state.cars.slice();
+          const availableCars = state.cars.slice().sort((a, b) => {
+            const aDone = Boolean(state.progressByCar[a.id] && state.progressByCar[a.id].eventCompleted);
+            const bDone = Boolean(state.progressByCar[b.id] && state.progressByCar[b.id].eventCompleted);
+            return Number(aDone) - Number(bDone);
+          });
           if (eventActionMenuCarId && !allEditedCars.some((c) => String(c.id) === String(eventActionMenuCarId))) eventActionMenuCarId = null;
           const selectedStatus = selectedCar ? (selectedCar.moderationStatus || (selectedCar.isPersonal === true ? 'draft' : 'approved')) : 'approved';
           const selectedIsCommon = Boolean(selectedCar && selectedCar.isPersonal !== true && selectedStatus === 'approved');
@@ -1923,7 +1932,11 @@
                   ${addEventMenuExpanded ? `
                     <div class="absolute left-0 right-0 top-full z-40 mt-1 max-h-64 overflow-y-auto rounded-xl border border-tg-border bg-slate-900 p-1.5 shadow-2xl">
                       <div class="px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-tg-muted">Выбрать событие</div>
-                      ${availableCars.map((c) => `<button type="button" data-select-event="${escapeHtml(c.id)}" class="w-full rounded-lg px-2.5 py-2 text-left text-xs font-semibold ${String(c.id) === String(state.selectedCarId) ? 'bg-sky-500/15 text-sky-200' : 'text-slate-200 hover:bg-slate-700'}">${escapeHtml(c.name)} <span class="text-[10px] text-tg-muted">· ${c.days} дн.</span></button>`).join('')}
+                      ${availableCars.map((c) => {
+                         const completed = Boolean(state.progressByCar[c.id] && state.progressByCar[c.id].eventCompleted);
+                         const selected = String(c.id) === String(state.selectedCarId);
+                         return `<button type="button" data-select-event="${escapeHtml(c.id)}" class="w-full rounded-lg px-2.5 py-2 text-left text-xs font-semibold ${completed ? 'text-emerald-300 hover:bg-emerald-500/10' : selected ? 'bg-sky-500/15 text-sky-200' : 'text-slate-200 hover:bg-slate-700'}">${completed ? '✓ ' : ''}${escapeHtml(c.name)} <span class="text-[10px] ${completed ? 'text-emerald-400/80' : 'text-tg-muted'}">· ${completed ? 'Завершено' : `${c.days} дн.`}</span></button>`;
+                       }).join('')}
                       <div class="my-1 border-t border-tg-border"></div>
                       <button type="button" id="addEventFromMenuBtn" class="w-full rounded-lg px-2.5 py-2 text-left text-xs font-extrabold text-sky-200 hover:bg-sky-500/10">＋ Добавить событие</button>
                     </div>` : ''}
@@ -1978,6 +1991,7 @@
             const starKey = String(carProgress.targetStars || car.targetStars || 4);
             const goals = clonePartMap((car.requirementsByStars && car.requirementsByStars[starKey]) || {}, 0);
             carProgress.loggedParts = clonePartMap(goals, 0);
+            carProgress.eventCompleted = true;
             carProgress.checkedConversions = {};
             PARTS_CATALOG.filter((part) => part.tier === 3 && Number(goals[part.id] || 0) > 0).forEach((part) => { carProgress.checkedConversions[part.id] = true; });
             state.editedCarIds = (state.editedCarIds || []).filter((x) => String(x) !== String(id));
@@ -2002,6 +2016,7 @@
               car.upgradeStages = normalizeUpgradeStagesList(templateData.upgradeStages, car.days);
               car.upgradeDefinitions = normalizeUpgradeDefinitions(templateData.upgradeDefinitions, car.upgradeStages);
             }
+            carProgress.eventCompleted = false;
             carProgress.loggedParts = emptyPartMap(0);
             carProgress.warehouseStock = emptyPartMap(0);
             carProgress.calculatorWarehouse = emptyPartMap(0);
