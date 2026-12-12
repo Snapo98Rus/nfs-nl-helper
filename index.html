@@ -3161,8 +3161,37 @@
         } else {
           mainEl.innerHTML = renderGuideView(car, prog);
           bindGuideEvents(car, prog);
+          loadCashDataForDay(car, Number(prog.selectedDay || 1));
         }
 
+      }
+
+      function loadCashDataForDay(car, day) {
+        const events = getCarDailySubEvents(car)[day] || [];
+        const ids = events.map((event) => event.eventId).filter(Boolean);
+        const missing = ids.filter((id) => !Object.prototype.hasOwnProperty.call(eventCashCache, id) && !eventCashLoading[id]);
+        if (!missing.length || !CloudStorage.isConfigured()) return;
+        missing.forEach((id) => { eventCashLoading[id] = true; });
+        CloudStorage.fetchEventCashData(missing).then((data) => {
+          Object.assign(eventCashCache, data || {});
+        }).catch((err) => {
+          missing.forEach((id) => { eventCashCache[id] = { community: null, attempts: [], loadError: true }; });
+          showToast(err.message || 'Не удалось загрузить статистику заработка');
+        }).finally(() => {
+          missing.forEach((id) => { delete eventCashLoading[id]; });
+          if (state.activeTab === 'guide' && state.selectedCarId === car.id) renderView();
+        });
+      }
+
+      async function refreshCashData(eventId) {
+        try {
+          const data = await CloudStorage.fetchEventCashData([eventId]);
+          Object.assign(eventCashCache, data || {});
+          if (!eventCashCache[eventId]) eventCashCache[eventId] = { community: null, attempts: [] };
+          renderView();
+        } catch (err) {
+          showToast(err.message || 'Не удалось обновить статистику');
+        }
       }
 
       function bindHuntEvents(car, prog) {
@@ -3562,6 +3591,80 @@
             if (subEventsMap[selectedDay] && subEventsMap[selectedDay][evNum - 1]) {
               assignSubEventPart(car, selectedDay, evNum - 1, sel.value || null);
               renderView();
+            }
+          });
+        });
+
+        document.querySelectorAll('[data-cash-form]').forEach((form) => {
+          form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            if (form.dataset.saving === '1') return;
+            const eventId = form.getAttribute('data-cash-form');
+            const input = form.querySelector('[data-cash-input]');
+            const amount = Math.floor(Number(input && input.value));
+            if (!eventId || !Number.isInteger(amount) || amount < 1 || amount > 1000000) {
+              showToast('Введи сумму от 1 до 1 000 000');
+              return;
+            }
+            form.dataset.saving = '1';
+            const submit = form.querySelector('button[type="submit"]');
+            if (submit) submit.disabled = true;
+            try {
+              await CloudStorage.addEventCashAttempt(eventId, amount, createEventId());
+              await refreshCashData(eventId);
+              showToast('Попытка сохранена');
+            } catch (err) {
+              showToast(err.message || 'Не удалось сохранить попытку');
+            } finally {
+              form.dataset.saving = '0';
+              if (submit) submit.disabled = false;
+            }
+          });
+        });
+
+        document.querySelectorAll('[data-cash-stats-toggle]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const eventId = btn.getAttribute('data-cash-stats-toggle');
+            expandedCashStats[eventId] = !expandedCashStats[eventId];
+            renderView();
+          });
+        });
+
+        document.querySelectorAll('[data-cash-update]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const attemptId = btn.getAttribute('data-cash-update');
+            const eventId = btn.getAttribute('data-cash-event');
+            const input = document.querySelector('[data-cash-edit-input="' + attemptId + '"]');
+            const amount = Math.floor(Number(input && input.value));
+            if (!Number.isInteger(amount) || amount < 1 || amount > 1000000) {
+              showToast('Введи сумму от 1 до 1 000 000');
+              return;
+            }
+            btn.disabled = true;
+            try {
+              await CloudStorage.updateEventCashAttempt(attemptId, amount);
+              await refreshCashData(eventId);
+              showToast('Запись исправлена');
+            } catch (err) {
+              showToast(err.message || 'Не удалось исправить запись');
+              btn.disabled = false;
+            }
+          });
+        });
+
+        document.querySelectorAll('[data-cash-delete]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const attemptId = btn.getAttribute('data-cash-delete');
+            const eventId = btn.getAttribute('data-cash-event');
+            if (!window.confirm('Удалить эту запись о заработке?')) return;
+            btn.disabled = true;
+            try {
+              await CloudStorage.deleteEventCashAttempt(attemptId);
+              await refreshCashData(eventId);
+              showToast('Запись удалена');
+            } catch (err) {
+              showToast(err.message || 'Не удалось удалить запись');
+              btn.disabled = false;
             }
           });
         });
