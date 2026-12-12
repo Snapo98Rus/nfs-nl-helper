@@ -757,8 +757,8 @@
             return {
               userId: TELEGRAM_USER_ID,
               roleMode: isCurrentUserAdmin() ? 'admin' : 'player',
-              selectedCarId: null,
-              eventSelectionMade: false,
+              selectedCarId: fallbackCars[0] ? fallbackCars[0].id : null,
+              eventSelectionMade: Boolean(fallbackCars[0]),
               editedCarIds: [],
               activeTab: 'hunt',
               conversionsExpanded: false,
@@ -833,7 +833,7 @@
             : null;
           const eventSelectionMade = Boolean(parsed.eventSelectionMade)
             || editedCarIds.some((id) => String(id) === String(savedSelectedCarId));
-          const selectedCarId = eventSelectionMade ? savedSelectedCarId : null;
+          const selectedCarId = savedSelectedCarId || (cars[0] ? cars[0].id : null);
 
           const progressByCar = parsed.progressByCar && typeof parsed.progressByCar === 'object' ? parsed.progressByCar : {};
           for (const c of cars) {
@@ -875,8 +875,8 @@
           return {
             userId: TELEGRAM_USER_ID,
             roleMode: 'player',
-            selectedCarId: null,
-            eventSelectionMade: false,
+            selectedCarId: fallbackCars[0] ? fallbackCars[0].id : null,
+            eventSelectionMade: Boolean(fallbackCars[0]),
             editedCarIds: [],
             activeTab: 'hunt',
             conversionsExpanded: false,
@@ -1227,6 +1227,45 @@
           }
         }
 
+        function hasMeaningfulProgressValue(value) {
+          if (value === true) return true;
+          if (typeof value === 'number') return value > 0;
+          if (Array.isArray(value)) return value.some(hasMeaningfulProgressValue);
+          if (value && typeof value === 'object') return Object.values(value).some(hasMeaningfulProgressValue);
+          return false;
+        }
+
+        function isProgressRecordActive(progress) {
+          if (!progress || typeof progress !== 'object') return false;
+          if (Array.isArray(progress.actionHistory) && progress.actionHistory.length > 0) return true;
+          return [
+            progress.loggedParts,
+            progress.warehouseStock,
+            progress.checkedConversions,
+            progress.completedDays,
+            progress.completedSubEvents,
+            progress.calculatorWarehouse,
+            progress.calculatorGarage
+          ].some(hasMeaningfulProgressValue);
+        }
+
+        function isCloudProgressActive(row) {
+          if (!row || typeof row !== 'object') return false;
+          if (Array.isArray(row.action_history) && row.action_history.length > 0) return true;
+          const overrides = row.custom_overrides && typeof row.custom_overrides === 'object'
+            ? row.custom_overrides
+            : {};
+          return [
+            row.logged_parts,
+            row.warehouse_stock,
+            row.checked_conversions,
+            row.completed_days,
+            row.completed_sub_events,
+            overrides.calculatorWarehouse,
+            overrides.calculatorGarage
+          ].some(hasMeaningfulProgressValue);
+        }
+
         function mergeCloudIntoState(appState, cloudPayload) {
           const outbox = loadOutbox(TELEGRAM_USER_ID);
           const templatesById = new Map(
@@ -1310,6 +1349,27 @@
           if (appState.selectedCarId && !appState.cars.some((c) => String(c.id) === String(appState.selectedCarId))) {
             appState.selectedCarId = null;
             appState.eventSelectionMade = false;
+          }
+
+          // «Мои события» восстанавливаем из реального прогресса, а не только
+          // из локального editedCarIds, который мог отсутствовать после переустановки.
+          const activeCarIds = new Set();
+          for (const [carId, progress] of Object.entries(appState.progressByCar || {})) {
+            if (isProgressRecordActive(progress)) activeCarIds.add(String(carId));
+          }
+          for (const row of cloudPayload.progressRows || []) {
+            const carId = String(row.car_id || '');
+            if (carId && isCloudProgressActive(row)) activeCarIds.add(carId);
+          }
+          appState.editedCarIds = (appState.cars || [])
+            .filter((car) => activeCarIds.has(String(car.id)))
+            .map((car) => car.id);
+
+          // На первом запуске/после очистки локального хранилища всегда открываем
+          // доступную машину, не оставляя основную область пустой.
+          if (!appState.selectedCarId && appState.cars.length) {
+            appState.selectedCarId = appState.cars[0].id;
+            appState.eventSelectionMade = true;
           }
         }
 
@@ -3660,10 +3720,11 @@
               upgradeStages: stages,
               upgradeDefinitions: normalizeUpgradeDefinitions(stages.map((st, i) => ({ id: st.id, name: st.label, rarity: UPGRADE_RARITIES[Math.min(i, 4)].key, stars: st.starLabel, materialCounts: st.materialCounts }))),
               adminTelegramId: isCurrentUserAdmin() ? TELEGRAM_USER_ID : null,
-              isPersonal: true,
-              moderationStatus: 'draft'
+              isPersonal: !isCurrentUserAdmin(),
+              moderationStatus: isCurrentUserAdmin() ? 'approved' : 'draft'
             };
 
+            if (isCurrentUserAdmin()) state.roleMode = 'admin';
             state.cars.unshift(newCar);
             state.selectedCarId = newId;
             state.eventSelectionMade = true;
@@ -3671,21 +3732,27 @@
 
             if (nameInput) nameInput.value = '';
             closeAddCarModal();
-            scheduleSave();
-            renderView();
-            showToast(`Машина «${carName}» добавлена в личный список`);
-            CloudStorage.submitNewCarSuggestion(newCar)
-              .then(() => {
-                newCar.moderationStatus = 'pending';
-                scheduleSave();
-                renderView();
-                showToast(`«${carName}» отправлена на модерацию`);
-              })
-              .catch((err) => {
-                const message = err && err.message ? err.message : 'Неизвестная ошибка';
-                const diagnostic = `Машина сохранена у вас, но заявка не отправлена.\n\n${message}`;
-                if (window.Telegram?.WebApp?.showAlert) window.Telegram.WebApp.showAlert(diagnostic); else window.alert(diagnostic);
-              });
+            if (isCurrentUserAdmin()) {
+              scheduleSave({ template: true, templateCarId: newId });
+              renderView();
+              showToast(`«${carName}» добавлена в общие шаблоны`);
+            } else {
+              scheduleSave();
+              renderView();
+              showToast(`Машина «${carName}» добавлена в личный список`);
+              CloudStorage.submitNewCarSuggestion(newCar)
+                .then(() => {
+                  newCar.moderationStatus = 'pending';
+                  scheduleSave();
+                  renderView();
+                  showToast(`«${carName}» отправлена на модерацию`);
+                })
+                .catch((err) => {
+                  const message = err && err.message ? err.message : 'Неизвестная ошибка';
+                  const diagnostic = `Машина сохранена у вас, но заявка не отправлена.\n\n${message}`;
+                  if (window.Telegram?.WebApp?.showAlert) window.Telegram.WebApp.showAlert(diagnostic); else window.alert(diagnostic);
+                });
+            }
           });
         }
       }
