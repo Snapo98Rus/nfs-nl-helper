@@ -1019,7 +1019,7 @@
         }
       }
 
-      window.addEventListener('DOMContentLoaded', () => {
+      const startNfsAdmin = () => {
         try {
           if (window.Telegram && window.Telegram.WebApp) {
             window.Telegram.WebApp.ready();
@@ -1041,7 +1041,9 @@
 
         render();
         loadData();
-      });
+      };
+      if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', startNfsAdmin, { once: true });
+      else startNfsAdmin();
     })();
   </script>
 </body>
