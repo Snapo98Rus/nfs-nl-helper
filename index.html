@@ -1866,10 +1866,7 @@
         }
         btn.classList.remove('hidden');
         btn.classList.add('inline-flex');
-        const idParam = TELEGRAM_USER_ID && TELEGRAM_USER_ID !== 'local_player'
-          ? TELEGRAM_USER_ID
-          : String(ADMIN_TELEGRAM_ID);
-        btn.href = `./admin.html?tg_id=${encodeURIComponent(idParam)}`;
+        btn.href = './admin.html';
       }
 
       function renderHeaderAndNav() {
