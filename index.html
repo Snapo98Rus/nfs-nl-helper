@@ -3215,6 +3215,12 @@
           Object.assign(eventCashCache, data || {});
           if (!eventCashCache[eventId]) eventCashCache[eventId] = { community: null, attempts: [] };
           renderView();
+          const input = document.querySelector('[data-cash-input="' + eventId + '"]');
+          if (input) {
+            input.focus();
+            const cursor = input.value.length;
+            if (typeof input.setSelectionRange === 'function') input.setSelectionRange(cursor, cursor);
+          }
         } catch (err) {
           showToast(err.message || 'Не удалось обновить статистику');
         }
