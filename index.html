@@ -3365,6 +3365,10 @@
             if (!part) return;
             prog.loggedParts[partId] = (Number(prog.loggedParts[partId]) || 0) + 1;
             prog.warehouseStock[partId] = (Number(prog.warehouseStock[partId]) || 0) + 1;
+            // Плюс в «Добыто» также передаёт ресурс на склад калькулятора.
+            // Обратного списания нет: минус в «Добыто» и ручная правка склада независимы.
+            prog.calculatorWarehouse = clonePartMap(prog.calculatorWarehouse, 0);
+            prog.calculatorWarehouse[partId] = Math.min(9999, (Number(prog.calculatorWarehouse[partId]) || 0) + 1);
             markCarEdited(car.id);
             pushHistory(prog, `${part.name} +1`);
             scheduleSave({ progress: true });
