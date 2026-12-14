@@ -1129,6 +1129,10 @@
             // а обработчик «Обнулить» очищает его перед отправкой.
             calculatorGarage: normalizeCalculatorGarage(prog && prog.calculatorGarage),
             calculatorWarehouse: clonePartMap(prog && prog.calculatorWarehouse, 0),
+            // Пользовательские апы хранятся как override; администратор меняет общий шаблон.
+            ...(!isCurrentUserAdmin() ? {
+              upgradeDefinitions: normalizeUpgradeDefinitions(car && car.upgradeDefinitions, car && car.upgradeStages)
+            } : {}),
             eventCompleted: Boolean(prog && prog.eventCompleted)
           };
         }
@@ -1208,6 +1212,7 @@
             : {};
           merged.upgradeStages = normalizeUpgradeStagesList(merged.upgradeStages, templateDays);
           merged.upgradeDefinitions = normalizeUpgradeDefinitions(merged.upgradeDefinitions, merged.upgradeStages);
+          const templateUpgradeDefinitions = JSON.parse(JSON.stringify(merged.upgradeDefinitions));
 
           const templateRequirements = JSON.parse(JSON.stringify(merged.requirementsByStars || { '3': {}, '4': {}, '5': {} }));
           let localRequirements = {};
@@ -1233,8 +1238,13 @@
             dailySubEvents: JSON.parse(JSON.stringify(merged.dailySubEvents)),
             dailyFixedDrops: JSON.parse(JSON.stringify(merged.dailyFixedDrops || {})),
             upgradeStages: JSON.parse(JSON.stringify(merged.upgradeStages)),
-            upgradeDefinitions: JSON.parse(JSON.stringify(merged.upgradeDefinitions))
+            upgradeDefinitions: templateUpgradeDefinitions
           };
+
+          // Личные настройки апов применяем поверх общего шаблона.
+          if (overrides && Array.isArray(overrides.upgradeDefinitions)) {
+            merged.upgradeDefinitions = normalizeUpgradeDefinitions(overrides.upgradeDefinitions, merged.upgradeStages);
+          }
 
           merged.dailyFixedDrops = computeFixedDropsFromSubEvents(
             merged.days,
@@ -3470,8 +3480,36 @@
         const definitions = normalizeUpgradeDefinitions(car.upgradeDefinitions, car.upgradeStages);
         car.upgradeDefinitions = definitions;
         const saveDefinitions = () => {
-          car.upgradeDefinitions = normalizeUpgradeDefinitions(definitions);
-          markCarEdited(car.id); scheduleSave({ progress: true }); renderView();
+          const normalizedDefinitions = normalizeUpgradeDefinitions(definitions);
+          car.upgradeDefinitions = normalizedDefinitions;
+
+          if (isCurrentUserAdmin()) {
+            // Администратор редактирует общий шаблон машины, а не личный прогресс.
+            state.roleMode = 'admin';
+            const currentStages = normalizeUpgradeStagesList(car.upgradeStages, car.days);
+            const newStages = normalizedDefinitions.map((definition, index) => ({
+              ...(currentStages[index] || {
+                id: definition.id,
+                label: definition.name || `Ап ${index + 1}`,
+                starLabel: definition.stars,
+                note: '',
+                parts: emptyPartMap(0),
+                materialCounts: { segment: 0, component: 0, conversion: 0 }
+              }),
+              ...definition
+            }));
+            car.upgradeStages = normalizeUpgradeStagesList(newStages, car.days);
+            car._templateData = car._templateData || {};
+            car._templateData.upgradeStages = JSON.parse(JSON.stringify(car.upgradeStages));
+            car._templateData.upgradeDefinitions = JSON.parse(JSON.stringify(normalizedDefinitions));
+            scheduleSave({ template: true, templateCarId: car.id });
+          } else {
+            // Для обычного игрока настройки сохраняются персонально в custom_overrides.
+            scheduleSave({ progress: true, progressCarId: car.id });
+          }
+
+          renderView();
+          showToast(isCurrentUserAdmin() ? 'Настройки апов сохранены в общий шаблон' : 'Личные настройки апов сохранены');
         };
         document.querySelectorAll('[data-definition-field]').forEach((input) => input.addEventListener('change', () => {
           const item = definitions.find((d) => d.id === input.dataset.id); if (!item) return;
