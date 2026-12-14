@@ -1801,6 +1801,9 @@
       let addEventMenuExpanded = false;
       let currentEventMaterialEditing = false;
       let currentEventMaterialLastTap = 0;
+      let guideEditMode = false;
+      let guideNeedsAutoDay = true;
+      let guideLastCarId = null;
 
       function queuePlayerSuggestion(payload) {
         if (isCurrentUserAdmin()) {
@@ -2104,6 +2107,7 @@
           campaignsBar.querySelectorAll('[data-select-event]').forEach((btn) => btn.addEventListener('click', () => {
             const targetId = btn.getAttribute('data-select-event');
             if (!targetId) return;
+            if (String(state.selectedCarId) !== String(targetId)) { guideEditMode = false; guideNeedsAutoDay = true; }
             state.selectedCarId = targetId;
             state.eventSelectionMade = true;
             pendingParsedGuide = null;
@@ -2463,6 +2467,11 @@
         return null;
       }
 
+      function getFirstDayWithUncompletedEvent(car, prog) {
+        const nextEvent = getNextUncompletedEvent(car, prog);
+        return nextEvent ? nextEvent.day : normalizeDaysCount(car && car.days, 7);
+      }
+
       function assignSubEventPart(car, day, eventIndex, newPartId) {
         const eventsMap = getCarDailySubEvents(car);
         const event = eventsMap[day] && eventsMap[day][eventIndex];
@@ -2470,6 +2479,15 @@
         const normalizedPartId = PARTS_BY_ID[newPartId] ? newPartId : null;
         const oldPartId = event.partId || null;
         if (oldPartId === normalizedPartId) return false;
+        const progress = state.progressByCar[car.id] || getCurrentProgress();
+        const completedCount = Boolean(progress.completedDays && progress.completedDays[day])
+          ? (eventsMap[day] || []).length
+          : Number(progress.completedSubEvents && progress.completedSubEvents[day] || 0);
+        if (eventIndex < completedCount) {
+          progress.calculatorWarehouse = clonePartMap(progress.calculatorWarehouse, 0);
+          if (oldPartId && PARTS_BY_ID[oldPartId]) progress.calculatorWarehouse[oldPartId] = Math.max(0, Number(progress.calculatorWarehouse[oldPartId] || 0) - 1);
+          if (normalizedPartId && PARTS_BY_ID[normalizedPartId]) progress.calculatorWarehouse[normalizedPartId] = Math.min(9999, Number(progress.calculatorWarehouse[normalizedPartId] || 0) + 1);
+        }
         event.partId = normalizedPartId;
         refreshCarFixedDrops(car);
         const oldPartName = oldPartId && PARTS_BY_ID[oldPartId] ? PARTS_BY_ID[oldPartId].name : 'Без детали';
@@ -2971,7 +2989,9 @@
                   Нажатие на событие закрывает все предыдущие события дня
                 </p>
               </div>
-              <button
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button id="toggleGuideEditModeBtn" type="button" aria-pressed="${guideEditMode}" class="touch-btn px-2.5 py-2 rounded-xl text-[11px] font-extrabold border ${guideEditMode ? 'bg-amber-500/15 text-amber-200 border-amber-400/40' : 'bg-tg-bg text-tg-muted border-tg-border'}">${guideEditMode ? 'Готово' : 'Настроить'}</button>
+                <button
                 id="toggleDayAllBtn"
                 type="button"
                 class="touch-btn px-3 py-2 rounded-xl text-xs font-extrabold shrink-0 ${
@@ -2982,6 +3002,7 @@
               >
                 ${allDayDone ? 'День отмечен ✓' : 'Отметить весь день'}
               </button>
+              </div>
             </div>
 
             <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
@@ -3010,7 +3031,7 @@
 
             <div class="flex items-center justify-between gap-2 bg-tg-bg/70 border border-tg-border rounded-xl px-3 py-2 text-xs">
               <span class="text-tg-muted font-semibold">Событий в День ${selectedDay}: <b class="text-white">${dayEvents.length}</b></span>
-              <div class="flex items-center gap-1.5">
+              <div class="flex items-center gap-1.5 ${guideEditMode ? '' : 'hidden'}">
                 <button
                   id="removeSubEventBtn"
                   type="button"
@@ -3055,7 +3076,7 @@
                       <select
                         data-subevent-select="${evNum}"
                         aria-label="Деталь для события ${evNum}"
-                        class="subevent-part-select bg-tg-card border border-tg-border rounded-lg px-2 py-1 text-[11px] text-white max-w-[165px] shrink-0 focus:outline-none focus:border-tg-accent"
+                        class="subevent-part-select ${guideEditMode ? '' : 'hidden'} bg-tg-card border border-tg-border rounded-lg px-2 py-1 text-[11px] text-white max-w-[165px] shrink-0 focus:outline-none focus:border-tg-accent"
                       >
                         <option value="">— Без детали —</option>
                         ${PARTS_CATALOG.map((p) => `
@@ -3087,7 +3108,7 @@
             </div>
           </section>
 
-          <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2.5">
+          <section class="${guideEditMode ? '' : 'hidden'} bg-tg-card border border-tg-border rounded-2xl p-3 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <div>
                 <h2 class="text-sm font-extrabold text-white">Загрузить или разобрать гайд с форума</h2>
@@ -3195,6 +3216,10 @@
               prog.loggedParts[pId] = (prog.loggedParts[pId] || 0) + 1;
               prog.warehouseStock[pId] = (prog.warehouseStock[pId] || 0) + 1;
             }
+            if (pId && PARTS_BY_ID[pId]) {
+              prog.calculatorWarehouse = clonePartMap(prog.calculatorWarehouse, 0);
+              prog.calculatorWarehouse[pId] = Math.min(9999, Number(prog.calculatorWarehouse[pId] || 0) + 1);
+            }
           }
           pushHistory(prog, `День ${day}: пройдено до События ${clamped}`);
         } else if (clamped < prevCount) {
@@ -3203,6 +3228,10 @@
             if (syncHuntInventory && pId && PARTS_BY_ID[pId]) {
               prog.loggedParts[pId] = Math.max(0, (prog.loggedParts[pId] || 0) - 1);
               prog.warehouseStock[pId] = Math.max(0, (prog.warehouseStock[pId] || 0) - 1);
+            }
+            if (pId && PARTS_BY_ID[pId]) {
+              prog.calculatorWarehouse = clonePartMap(prog.calculatorWarehouse, 0);
+              prog.calculatorWarehouse[pId] = Math.max(0, Number(prog.calculatorWarehouse[pId] || 0) - 1);
             }
           }
           pushHistory(prog, `День ${day}: откат отметки до События ${clamped}`);
@@ -3238,6 +3267,12 @@
           bindAuditEvents(car, prog);
           loadCashDataForDay(car, Number(prog.selectedDay || 1));
         } else {
+          if (guideNeedsAutoDay || String(guideLastCarId) !== String(car.id)) {
+            prog.selectedDay = getFirstDayWithUncompletedEvent(car, prog);
+            guideLastCarId = car.id;
+            guideNeedsAutoDay = false;
+            guideEditMode = false;
+          }
           mainEl.innerHTML = renderGuideView(car, prog);
           bindGuideEvents(car, prog);
           loadCashDataForDay(car, Number(prog.selectedDay || 1));
@@ -3725,6 +3760,8 @@
       function bindGuideEvents(car, prog) {
         const days = normalizeDaysCount(car.days, 7);
         const selectedDay = Math.min(days, Math.max(1, Number(prog.selectedDay || 1)));
+        const editModeBtn = document.getElementById('toggleGuideEditModeBtn');
+        if (editModeBtn) editModeBtn.addEventListener('click', () => { guideEditMode = !guideEditMode; renderView(); });
 
         document.querySelectorAll('.guide-day-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
@@ -3740,6 +3777,10 @@
             const subEventsMap = getCarDailySubEvents(car);
             const list = subEventsMap[selectedDay] || [];
             const nextNum = list.length + 1;
+            if (prog.completedDays[selectedDay]) {
+              prog.completedDays[selectedDay] = false;
+              prog.completedSubEvents[selectedDay] = list.length;
+            }
             list.push({
               eventId: createEventId(),
               num: nextNum,
@@ -3763,6 +3804,8 @@
               showToast('В дне должно оставаться минимум 1 событие');
               return;
             }
+            const wasLastEventCompleted = Boolean(prog.completedDays[selectedDay]) || Number(prog.completedSubEvents[selectedDay] || 0) >= list.length;
+            if (wasLastEventCompleted) applyCompletedEventsUpTo(car, prog, selectedDay, list.length - 1);
             list.pop();
             subEventsMap[selectedDay] = list;
             if (Number(prog.completedSubEvents[selectedDay] || 0) > list.length) {
@@ -4069,6 +4112,8 @@
           btn.addEventListener('click', () => {
             const tab = btn.getAttribute('data-tab');
             if (!tab) return;
+            if (tab !== 'guide') guideEditMode = false;
+            if (tab === 'guide') guideNeedsAutoDay = true;
             state.activeTab = tab;
             scheduleSave();
             renderView();
