@@ -857,7 +857,7 @@
             : null;
           const eventSelectionMade = Boolean(parsed.eventSelectionMade)
             || editedCarIds.some((id) => String(id) === String(savedSelectedCarId));
-          const selectedCarId = savedSelectedCarId || (cars[0] ? cars[0].id : null);
+          let selectedCarId = savedSelectedCarId || (cars[0] ? cars[0].id : null);
 
           const progressByCar = parsed.progressByCar && typeof parsed.progressByCar === 'object' ? parsed.progressByCar : {};
           for (const c of cars) {
@@ -880,6 +880,14 @@
               p.eventCompleted = Boolean(p.eventCompleted) || isProgressAtGoal(c, p);
               c.upgradeDefinitions = normalizeUpgradeDefinitions(c.upgradeDefinitions, c.upgradeStages);
             }
+          }
+
+          // Если локально выбранное событие уже завершено, не открываем его повторно.
+          // Сначала пробуем восстановить последнее активное событие из локального списка.
+          if (selectedCarId && progressByCar[selectedCarId] && progressByCar[selectedCarId].eventCompleted) {
+            const nextActiveId = editedCarIds.find((id) => progressByCar[id] && !progressByCar[id].eventCompleted);
+            const nextAvailableCar = cars.find((car) => !(progressByCar[car.id] && progressByCar[car.id].eventCompleted));
+            selectedCarId = nextActiveId || (nextAvailableCar && nextAvailableCar.id) || null;
           }
 
           return {
@@ -1468,11 +1476,34 @@
             .filter((car) => activeCarIds.has(String(car.id)))
             .map((car) => car.id);
 
-          // На первом запуске/после очистки локального хранилища всегда открываем
-          // доступную машину, не оставляя основную область пустой.
+          // Завершённое событие не должно оставаться стартовым экраном после синхронизации.
+          // Если есть активные прохождения, выбираем первое из них; иначе — незавершённую машину.
+          const selectedProgress = appState.progressByCar && appState.progressByCar[appState.selectedCarId];
+          if (selectedProgress && selectedProgress.eventCompleted) {
+            const nextActiveId = appState.editedCarIds.find((id) => {
+              const progress = appState.progressByCar[id];
+              return progress && !progress.eventCompleted;
+            });
+            const nextAvailableCar = (appState.cars || []).find((car) => {
+              const progress = appState.progressByCar[car.id];
+              return !progress || !progress.eventCompleted;
+            });
+            appState.selectedCarId = nextActiveId || (nextAvailableCar && nextAvailableCar.id) || null;
+            appState.eventSelectionMade = Boolean(appState.selectedCarId);
+          }
+
           if (!appState.selectedCarId && appState.cars.length) {
-            appState.selectedCarId = appState.cars[0].id;
-            appState.eventSelectionMade = true;
+            const nextActiveId = appState.editedCarIds.find((id) => {
+              const progress = appState.progressByCar[id];
+              return progress && !progress.eventCompleted;
+            });
+            const nextAvailableCar = appState.cars.find((car) => {
+              const progress = appState.progressByCar[car.id];
+              return !progress || !progress.eventCompleted;
+            });
+            const nextCarId = nextActiveId || (nextAvailableCar && nextAvailableCar.id) || null;
+            appState.selectedCarId = nextCarId;
+            appState.eventSelectionMade = Boolean(nextCarId);
           }
         }
 
@@ -1535,8 +1566,12 @@
         }
 
         async function initAndSync(appState, onStateUpdated) {
+          const notifyStateUpdated = () => {
+            if (typeof onStateUpdated === 'function') onStateUpdated();
+          };
           if (!isConfigured()) {
             updateBadge('Локально', 'ok');
+            notifyStateUpdated();
             return;
           }
 
@@ -1544,6 +1579,7 @@
 
           if (typeof navigator !== 'undefined' && navigator.onLine === false) {
             updateBadge('Офлайн', 'offline');
+            notifyStateUpdated();
             return;
           }
 
@@ -1555,12 +1591,11 @@
             try {
               localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
             } catch (_) {}
-            if (typeof onStateUpdated === 'function') {
-              onStateUpdated();
-            }
             updateBadge('Облако ✓', 'ok');
           } catch (_) {
             updateBadge('Офлайн', 'offline');
+          } finally {
+            notifyStateUpdated();
           }
         }
 
@@ -1737,6 +1772,7 @@
       })();
 
       let state = loadState();
+      let isInitialSyncPending = true;
       let pendingParsedGuide = null;
       const eventCashCache = {};
       const eventCashLoading = {};
@@ -3164,10 +3200,13 @@
       // 11. ЕДИНЫЙ РЕНДЕР И ПРИВЯЗКА ОБРАБОТЧИКОВ ВНУТРИ ВЬЮ
       // =========================================================================
       function renderView() {
-        renderHeaderAndNav();
-
         const mainEl = document.getElementById('appMain');
         if (!mainEl) return;
+        if (isInitialSyncPending) {
+          mainEl.innerHTML = '<div class="rounded-2xl border border-tg-border bg-tg-card p-5 text-center"><div class="text-sm font-bold text-white">Загружаем твои события…</div><div class="mt-1 text-xs text-tg-muted">Сверяем локальные данные с облаком</div><div class="mt-3 mx-auto h-1.5 w-28 overflow-hidden rounded-full bg-tg-bg"><div class="h-full w-1/2 animate-pulse rounded-full bg-sky-400"></div></div></div>';
+          return;
+        }
+        renderHeaderAndNav();
         if (!state.selectedCarId) {
           mainEl.innerHTML = '';
           return;
@@ -4094,12 +4133,17 @@
 
         setupGlobalListeners();
         syncAdminPanelButton();
-        renderView();
+        const mainEl = document.getElementById('appMain');
+        if (mainEl) mainEl.innerHTML = '<div class="rounded-2xl border border-tg-border bg-tg-card p-5 text-center"><div class="text-sm font-bold text-white">Загружаем твои события…</div><div class="mt-1 text-xs text-tg-muted">Сверяем локальные данные с облаком</div><div class="mt-3 mx-auto h-1.5 w-28 overflow-hidden rounded-full bg-tg-bg"><div class="h-full w-1/2 animate-pulse rounded-full bg-sky-400"></div></div></div>';
 
         if (typeof CloudStorage !== 'undefined') {
           CloudStorage.initAndSync(state, () => {
+            isInitialSyncPending = false;
             renderView();
           });
+        } else {
+          isInitialSyncPending = false;
+          renderView();
         }
       });
     })();
