@@ -1799,6 +1799,8 @@
       let progressActionsCarId = null;
       let eventActionMenuCarId = null;
       let addEventMenuExpanded = false;
+      let currentEventMaterialEditing = false;
+      let currentEventMaterialLastTap = 0;
 
       function queuePlayerSuggestion(payload) {
         if (isCurrentUserAdmin()) {
@@ -2513,15 +2515,19 @@
         const currentEventPartId = currentEvent && currentEvent.event ? (currentEvent.event.partId || '') : '';
         const currentEventHtml = currentEvent ? `
           <div class="bg-tg-bg/90 border border-tg-border rounded-xl px-3 py-2.5 flex flex-col gap-2">
-            <div class="flex items-center justify-between gap-2">
-              <button type="button" data-current-event-complete class="touch-btn flex items-center gap-2.5 text-left flex-1 min-w-0" ${currentEventPartId ? '' : 'disabled'} aria-label="Отметить текущее событие выполненным">
-                <span class="w-5 h-5 rounded-md flex items-center justify-center text-xs font-extrabold shrink-0 border ${currentEventPartId ? 'border-slate-500 text-transparent' : 'border-slate-700 text-transparent opacity-50'}">✓</span>
-                <span class="text-xs font-bold text-white truncate">День ${currentEvent.day} · Событие ${currentEvent.eventNumber} — <span class="text-sky-300">${currentEventPartId && PARTS_BY_ID[currentEventPartId] ? escapeHtml(PARTS_BY_ID[currentEventPartId].name) : 'награда не указана'}</span></span>
+            <div class="flex items-center gap-2">
+              <button type="button" data-current-event-complete class="touch-btn w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${currentEventPartId ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300' : 'border-slate-700 text-slate-500 opacity-60'}" ${currentEventPartId ? '' : 'disabled'} aria-label="Отметить текущее событие выполненным">
+                <span class="text-sm font-extrabold">✓</span>
               </button>
-              ${currentEventPartId ? '' : `<select data-current-event-part aria-label="Материал награды текущего события" class="bg-tg-card border border-tg-border rounded-lg px-2 py-1 text-[11px] text-white max-w-[145px] shrink-0 focus:outline-none focus:border-tg-accent">
-                <option value="">— Выбрать материал —</option>
-                ${PARTS_CATALOG.map((part) => `<option value="${part.id}">${escapeHtml(part.name)}</option>`).join('')}
-              </select>`}
+              <div class="min-w-0 flex-1">
+                <div class="text-xs font-bold text-white">День ${currentEvent.day} · Событие ${currentEvent.eventNumber}</div>
+                ${currentEventPartId && !currentEventMaterialEditing
+                  ? `<button type="button" data-current-event-material class="text-left text-[11px] text-sky-300 underline decoration-dotted underline-offset-2 truncate max-w-full" title="Двойной тап для изменения материала">${PARTS_BY_ID[currentEventPartId] ? escapeHtml(PARTS_BY_ID[currentEventPartId].name) : 'Материал'}</button>`
+                  : `<select data-current-event-part aria-label="Материал награды текущего события" class="mt-1 bg-tg-card border border-tg-border rounded-lg px-2 py-1 text-[11px] text-white max-w-full focus:outline-none focus:border-tg-accent">
+                      <option value="">— Выбрать материал —</option>
+                      ${PARTS_CATALOG.map((part) => `<option value="${part.id}" ${currentEventPartId === part.id ? 'selected' : ''}>${escapeHtml(part.name)}</option>`).join('')}
+                    </select>`}
+              </div>
             </div>
             <div class="border-t border-tg-border/70 pt-2 space-y-2">
               ${renderEventCashPanel(currentEvent.event)}
@@ -3455,7 +3461,29 @@
         if (currentEvent && currentEventSelect) {
           currentEventSelect.addEventListener('change', () => {
             assignSubEventPart(car, currentEvent.day, currentEvent.eventIndex, currentEventSelect.value);
+            currentEventMaterialEditing = false;
+            currentEventMaterialLastTap = 0;
             renderView();
+          });
+          currentEventSelect.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+              currentEventMaterialEditing = false;
+              renderView();
+            }
+          });
+        }
+        const currentEventMaterialBtn = document.querySelector('[data-current-event-material]');
+        if (currentEvent && currentEventMaterialBtn) {
+          currentEventMaterialBtn.addEventListener('click', (event) => {
+            const now = Date.now();
+            const isDoubleTap = event.detail >= 2 || (currentEventMaterialLastTap && now - currentEventMaterialLastTap <= 450);
+            currentEventMaterialLastTap = isDoubleTap ? 0 : now;
+            if (!isDoubleTap) return;
+            event.preventDefault();
+            currentEventMaterialEditing = true;
+            renderView();
+            const select = document.querySelector('[data-current-event-part]');
+            if (select) select.focus();
           });
         }
         bindEventCashEvents();
