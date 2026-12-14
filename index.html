@@ -2512,15 +2512,20 @@
         const currentEvent = getNextUncompletedEvent(car, prog);
         const currentEventPartId = currentEvent && currentEvent.event ? (currentEvent.event.partId || '') : '';
         const currentEventHtml = currentEvent ? `
-          <div class="bg-tg-bg/90 border border-tg-border rounded-xl px-3 py-2 flex items-center justify-between gap-2">
-            <button type="button" data-current-event-complete class="touch-btn flex items-center gap-2.5 text-left flex-1 min-w-0" ${currentEventPartId ? '' : 'disabled'} aria-label="Отметить текущее событие выполненным">
-              <span class="w-5 h-5 rounded-md flex items-center justify-center text-xs font-extrabold shrink-0 border ${currentEventPartId ? 'border-slate-500 text-transparent' : 'border-slate-700 text-transparent opacity-50'}">✓</span>
-              <span class="text-xs font-bold text-white truncate">День ${currentEvent.day} · Событие ${currentEvent.eventNumber} — <span class="text-sky-300">${currentEventPartId && PARTS_BY_ID[currentEventPartId] ? escapeHtml(PARTS_BY_ID[currentEventPartId].name) : 'награда не указана'}</span></span>
-            </button>
-            <select data-current-event-part aria-label="Материал награды текущего события" class="bg-tg-card border border-tg-border rounded-lg px-2 py-1 text-[11px] text-white max-w-[145px] shrink-0 focus:outline-none focus:border-tg-accent">
-              <option value="">— Без детали —</option>
-              ${PARTS_CATALOG.map((part) => `<option value="${part.id}" ${currentEventPartId === part.id ? 'selected' : ''}>${escapeHtml(part.name)}</option>`).join('')}
-            </select>
+          <div class="bg-tg-bg/90 border border-tg-border rounded-xl px-3 py-2.5 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <button type="button" data-current-event-complete class="touch-btn flex items-center gap-2.5 text-left flex-1 min-w-0" ${currentEventPartId ? '' : 'disabled'} aria-label="Отметить текущее событие выполненным">
+                <span class="w-5 h-5 rounded-md flex items-center justify-center text-xs font-extrabold shrink-0 border ${currentEventPartId ? 'border-slate-500 text-transparent' : 'border-slate-700 text-transparent opacity-50'}">✓</span>
+                <span class="text-xs font-bold text-white truncate">День ${currentEvent.day} · Событие ${currentEvent.eventNumber} — <span class="text-sky-300">${currentEventPartId && PARTS_BY_ID[currentEventPartId] ? escapeHtml(PARTS_BY_ID[currentEventPartId].name) : 'награда не указана'}</span></span>
+              </button>
+              ${currentEventPartId ? '' : `<select data-current-event-part aria-label="Материал награды текущего события" class="bg-tg-card border border-tg-border rounded-lg px-2 py-1 text-[11px] text-white max-w-[145px] shrink-0 focus:outline-none focus:border-tg-accent">
+                <option value="">— Выбрать материал —</option>
+                ${PARTS_CATALOG.map((part) => `<option value="${part.id}">${escapeHtml(part.name)}</option>`).join('')}
+              </select>`}
+            </div>
+            <div class="border-t border-tg-border/70 pt-2 space-y-2">
+              ${renderEventCashPanel(currentEvent.event)}
+            </div>
           </div>` : `
           <div class="bg-tg-bg/90 border border-emerald-500/30 rounded-xl px-3 py-2 text-xs font-bold text-emerald-300">Все события отмечены ✓</div>`;
         const rarityOptions = UPGRADE_RARITIES.map((r) => `<option value="${r.key}">${r.label}</option>`).join('');
@@ -3233,6 +3238,7 @@
         } else if (state.activeTab === 'audit') {
           mainEl.innerHTML = renderAuditView(car, prog, stats);
           bindAuditEvents(car, prog);
+          loadCashDataForDay(car, Number(prog.selectedDay || 1));
         } else {
           mainEl.innerHTML = renderGuideView(car, prog);
           bindGuideEvents(car, prog);
@@ -3254,7 +3260,7 @@
           showToast(err.message || 'Не удалось загрузить статистику заработка');
         }).finally(() => {
           missing.forEach((id) => { delete eventCashLoading[id]; });
-          if (state.activeTab === 'guide' && state.selectedCarId === car.id) renderView();
+          if ((state.activeTab === 'guide' || state.activeTab === 'audit') && state.selectedCarId === car.id) renderView();
         });
       }
 
@@ -3452,6 +3458,7 @@
             renderView();
           });
         }
+        bindEventCashEvents();
         const currentEventCompleteBtn = document.querySelector('[data-current-event-complete]');
         if (currentEvent && currentEventCompleteBtn) {
           currentEventCompleteBtn.addEventListener('click', () => {
@@ -3618,6 +3625,83 @@
         }));
       }
 
+      function bindEventCashEvents() {
+        document.querySelectorAll('[data-cash-form]').forEach((form) => {
+          form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            if (form.dataset.saving === '1') return;
+            const eventId = form.getAttribute('data-cash-form');
+            const input = form.querySelector('[data-cash-input]');
+            const amount = Math.floor(Number(input && input.value));
+            if (!eventId || !Number.isInteger(amount) || amount < 1 || amount > 1000000) {
+              showToast('Введи сумму от 1 до 1 000 000');
+              return;
+            }
+            form.dataset.saving = '1';
+            const submit = form.querySelector('button[type="submit"]');
+            if (submit) submit.disabled = true;
+            try {
+              await CloudStorage.addEventCashAttempt(eventId, amount, createEventId());
+              await refreshCashData(eventId);
+              showToast('Попытка сохранена');
+            } catch (err) {
+              showToast(err.message || 'Не удалось сохранить попытку');
+            } finally {
+              form.dataset.saving = '0';
+              if (submit) submit.disabled = false;
+            }
+          });
+        });
+
+        document.querySelectorAll('[data-cash-stats-toggle]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const eventId = btn.getAttribute('data-cash-stats-toggle');
+            expandedCashStats[eventId] = !expandedCashStats[eventId];
+            renderView();
+          });
+        });
+
+        document.querySelectorAll('[data-cash-update]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const attemptId = btn.getAttribute('data-cash-update');
+            const eventId = btn.getAttribute('data-cash-event');
+            const input = document.querySelector('[data-cash-edit-input="' + attemptId + '"]');
+            const amount = Math.floor(Number(input && input.value));
+            if (!Number.isInteger(amount) || amount < 1 || amount > 1000000) {
+              showToast('Введи сумму от 1 до 1 000 000');
+              return;
+            }
+            btn.disabled = true;
+            try {
+              await CloudStorage.updateEventCashAttempt(attemptId, amount);
+              await refreshCashData(eventId);
+              showToast('Запись исправлена');
+            } catch (err) {
+              showToast(err.message || 'Не удалось исправить запись');
+              btn.disabled = false;
+            }
+          });
+        });
+
+        document.querySelectorAll('[data-cash-delete]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const attemptId = btn.getAttribute('data-cash-delete');
+            const eventId = btn.getAttribute('data-cash-event');
+            if (!window.confirm('Удалить эту запись о заработке?')) return;
+            btn.disabled = true;
+            try {
+              await CloudStorage.deleteEventCashAttempt(attemptId);
+              await refreshCashData(eventId);
+              showToast('Запись удалена');
+            } catch (err) {
+              showToast(err.message || 'Не удалось удалить запись');
+              btn.disabled = false;
+            }
+          });
+        });
+
+      }
+
       function bindGuideEvents(car, prog) {
         const days = normalizeDaysCount(car.days, 7);
         const selectedDay = Math.min(days, Math.max(1, Number(prog.selectedDay || 1)));
@@ -3708,79 +3792,7 @@
           });
         });
 
-        document.querySelectorAll('[data-cash-form]').forEach((form) => {
-          form.addEventListener('submit', async (event) => {
-            event.preventDefault();
-            if (form.dataset.saving === '1') return;
-            const eventId = form.getAttribute('data-cash-form');
-            const input = form.querySelector('[data-cash-input]');
-            const amount = Math.floor(Number(input && input.value));
-            if (!eventId || !Number.isInteger(amount) || amount < 1 || amount > 1000000) {
-              showToast('Введи сумму от 1 до 1 000 000');
-              return;
-            }
-            form.dataset.saving = '1';
-            const submit = form.querySelector('button[type="submit"]');
-            if (submit) submit.disabled = true;
-            try {
-              await CloudStorage.addEventCashAttempt(eventId, amount, createEventId());
-              await refreshCashData(eventId);
-              showToast('Попытка сохранена');
-            } catch (err) {
-              showToast(err.message || 'Не удалось сохранить попытку');
-            } finally {
-              form.dataset.saving = '0';
-              if (submit) submit.disabled = false;
-            }
-          });
-        });
-
-        document.querySelectorAll('[data-cash-stats-toggle]').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const eventId = btn.getAttribute('data-cash-stats-toggle');
-            expandedCashStats[eventId] = !expandedCashStats[eventId];
-            renderView();
-          });
-        });
-
-        document.querySelectorAll('[data-cash-update]').forEach((btn) => {
-          btn.addEventListener('click', async () => {
-            const attemptId = btn.getAttribute('data-cash-update');
-            const eventId = btn.getAttribute('data-cash-event');
-            const input = document.querySelector('[data-cash-edit-input="' + attemptId + '"]');
-            const amount = Math.floor(Number(input && input.value));
-            if (!Number.isInteger(amount) || amount < 1 || amount > 1000000) {
-              showToast('Введи сумму от 1 до 1 000 000');
-              return;
-            }
-            btn.disabled = true;
-            try {
-              await CloudStorage.updateEventCashAttempt(attemptId, amount);
-              await refreshCashData(eventId);
-              showToast('Запись исправлена');
-            } catch (err) {
-              showToast(err.message || 'Не удалось исправить запись');
-              btn.disabled = false;
-            }
-          });
-        });
-
-        document.querySelectorAll('[data-cash-delete]').forEach((btn) => {
-          btn.addEventListener('click', async () => {
-            const attemptId = btn.getAttribute('data-cash-delete');
-            const eventId = btn.getAttribute('data-cash-event');
-            if (!window.confirm('Удалить эту запись о заработке?')) return;
-            btn.disabled = true;
-            try {
-              await CloudStorage.deleteEventCashAttempt(attemptId);
-              await refreshCashData(eventId);
-              showToast('Запись удалена');
-            } catch (err) {
-              showToast(err.message || 'Не удалось удалить запись');
-              btn.disabled = false;
-            }
-          });
-        });
+        bindEventCashEvents();
 
         const parseBtn = document.getElementById('parseGuideTextBtn');
         if (parseBtn) {
