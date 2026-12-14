@@ -2036,19 +2036,19 @@
         if (campaignsBar) {
           const allEditedCars = (state.editedCarIds || [])
             .map((id) => state.cars.find((c) => String(c.id) === String(id)))
-            .filter(Boolean);
-          const selectedCar = state.cars.find((c) => String(c.id) === String(state.selectedCarId)) || null;
-          const editedCars = allEditedCars.filter((c) => !selectedCar || String(c.id) !== String(selectedCar.id));
-          const selectedCarStarted = Boolean(selectedCar && allEditedCars.some((c) => String(c.id) === String(selectedCar.id)));
+            .filter(Boolean)
+            .sort((a, b) => a.name.localeCompare(b.name, 'ru', { sensitivity: 'base', numeric: true }) || String(a.id).localeCompare(String(b.id)));
+          // Выбранная машина остаётся в общем списке, чтобы её процент прогресса
+          // всегда был виден; выделение задаётся только оформлением плашки.
+          const editedCars = allEditedCars;
           const availableCars = state.cars.slice().sort((a, b) => {
             const aDone = Boolean(state.progressByCar[a.id] && state.progressByCar[a.id].eventCompleted);
             const bDone = Boolean(state.progressByCar[b.id] && state.progressByCar[b.id].eventCompleted);
-            return Number(aDone) - Number(bDone);
+            return (Number(aDone) - Number(bDone))
+              || a.name.localeCompare(b.name, 'ru', { sensitivity: 'base', numeric: true })
+              || String(a.id).localeCompare(String(b.id));
           });
           if (eventActionMenuCarId && !allEditedCars.some((c) => String(c.id) === String(eventActionMenuCarId))) eventActionMenuCarId = null;
-          const selectedStatus = selectedCar ? (selectedCar.moderationStatus || (selectedCar.isPersonal === true ? 'draft' : 'approved')) : 'approved';
-          const selectedIsCommon = Boolean(selectedCar && selectedCar.isPersonal !== true && selectedStatus === 'approved');
-          const selectedMenuOpen = Boolean(selectedCarStarted && String(eventActionMenuCarId) === String(selectedCar.id));
 
           campaignsBar.innerHTML = `
             <section class="rounded-2xl bg-tg-card border border-tg-border p-2.5 space-y-2">
@@ -2082,8 +2082,8 @@
                     </div>`;
                 }).join('')}
                 <div class="relative min-w-[150px] flex-1 max-w-[230px] flex items-stretch gap-1">
-                  <button type="button" id="toggleAddEventMenuBtn" aria-expanded="${addEventMenuExpanded}" class="touch-btn min-w-0 flex-1 flex items-center justify-between gap-2 rounded-xl border ${selectedCar ? 'border-sky-400/50 bg-sky-500/10' : 'border-dashed border-sky-400/50 bg-sky-500/10'} px-3 py-2 text-xs font-extrabold text-sky-200 hover:bg-sky-500/15">
-                    <span class="truncate">${selectedCar ? escapeHtml(selectedCar.name) : 'Добавить событие'}</span><span class="shrink-0">${addEventMenuExpanded ? '▴' : '▾'}</span>
+                  <button type="button" id="toggleAddEventMenuBtn" aria-expanded="${addEventMenuExpanded}" class="touch-btn min-w-0 flex-1 flex items-center justify-between gap-2 rounded-xl border border-dashed border-sky-400/50 bg-sky-500/10 px-3 py-2 text-xs font-extrabold text-sky-200 hover:bg-sky-500/15">
+                    <span class="truncate">Добавить событие</span><span class="shrink-0">${addEventMenuExpanded ? '▴' : '▾'}</span>
                   </button>
                   ${addEventMenuExpanded ? `
                     <div class="absolute left-0 right-0 top-full z-40 mt-1 max-h-64 overflow-y-auto rounded-xl border border-tg-border bg-slate-900 p-1.5 shadow-2xl">
@@ -2096,15 +2096,7 @@
                       <div class="my-1 border-t border-tg-border"></div>
                       <button type="button" id="addEventFromMenuBtn" class="w-full rounded-lg px-2.5 py-2 text-left text-xs font-extrabold text-sky-200 hover:bg-sky-500/10">＋ Добавить событие</button>
                     </div>` : ''}
-                  ${selectedMenuOpen ? `
-                    <div class="absolute right-0 top-full z-40 mt-1 w-52 rounded-xl border border-tg-border bg-slate-900 p-2 shadow-2xl space-y-1">
-                      <div class="rounded-lg px-2.5 py-2 text-[11px] font-bold ${selectedIsCommon ? 'bg-emerald-500/10 text-emerald-200' : 'bg-slate-700/50 text-slate-200'}">${selectedIsCommon ? '✓ Общий шаблон' : selectedStatus === 'pending' ? 'На модерации' : selectedStatus === 'rejected' ? 'Отклонено' : 'Личное событие · не общий шаблон'}</div>
-                      <button type="button" data-event-complete="${escapeHtml(selectedCar.id)}" class="w-full rounded-lg bg-emerald-500/10 px-2.5 py-2 text-left text-xs font-bold text-emerald-200 hover:bg-emerald-500/20">Выполнено</button>
-                      <button type="button" data-event-reset="${escapeHtml(selectedCar.id)}" class="w-full rounded-lg bg-rose-500/10 px-2.5 py-2 text-left text-xs font-bold text-rose-200 hover:bg-rose-500/20">Обнулить</button>
-                      ${selectedCar.isPersonal === true && selectedStatus !== 'pending' ? `<button type="button" data-event-submit="${escapeHtml(selectedCar.id)}" class="w-full rounded-lg bg-sky-500/10 px-2.5 py-2 text-left text-xs font-bold text-sky-200">${selectedStatus === 'rejected' ? 'Отправить повторно' : 'На модерацию'}</button>` : ''}
-                      ${selectedCar.isPersonal === true ? `<button type="button" data-event-delete="${escapeHtml(selectedCar.id)}" class="w-full rounded-lg px-2.5 py-2 text-left text-xs font-bold text-rose-300 hover:bg-rose-500/10">Удалить событие</button>` : ''}
-                    </div>` : ''}
-                  ${selectedCarStarted ? `<button type="button" data-toggle-event-menu="${escapeHtml(selectedCar.id)}" aria-label="Действия события ${escapeHtml(selectedCar.name)}" aria-expanded="${selectedMenuOpen}" class="touch-btn shrink-0 rounded-xl border border-tg-border bg-tg-bg px-3 text-xs text-tg-muted">${selectedMenuOpen ? '▴' : '⋯'}</button>` : ''}
+
                 </div>
               </div>
             </section>`;
