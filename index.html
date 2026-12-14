@@ -2483,7 +2483,8 @@
         const completedCount = Boolean(progress.completedDays && progress.completedDays[day])
           ? (eventsMap[day] || []).length
           : Number(progress.completedSubEvents && progress.completedSubEvents[day] || 0);
-        if (eventIndex < completedCount) {
+        const eventWasCompleted = eventIndex < completedCount;
+        if (eventWasCompleted) {
           progress.calculatorWarehouse = clonePartMap(progress.calculatorWarehouse, 0);
           if (oldPartId && PARTS_BY_ID[oldPartId]) progress.calculatorWarehouse[oldPartId] = Math.max(0, Number(progress.calculatorWarehouse[oldPartId] || 0) - 1);
           if (normalizedPartId && PARTS_BY_ID[normalizedPartId]) progress.calculatorWarehouse[normalizedPartId] = Math.min(9999, Number(progress.calculatorWarehouse[normalizedPartId] || 0) + 1);
@@ -2496,7 +2497,7 @@
           state.roleMode = 'admin';
           markCarEdited(car.id);
           pushHistory(getCurrentProgress(), `Шаблон: День ${day}, Событие ${eventIndex + 1}: ${oldPartName} → ${newPartName}`);
-          scheduleSave({ template: true, templateCarId: car.id });
+          scheduleSave({ template: true, templateCarId: car.id, ...(eventWasCompleted ? { progress: true, progressCarId: car.id } : {}) });
           showToast('Шаблон события обновлён');
         } else {
           queuePlayerSuggestion({
@@ -3813,7 +3814,9 @@
             }
             refreshCarFixedDrops(car);
             markCarEdited(car.id);
-            scheduleSave(isCurrentUserAdmin() ? { template: true, templateCarId: car.id } : { progress: true, progressCarId: car.id });
+            scheduleSave(isCurrentUserAdmin()
+              ? { template: true, templateCarId: car.id, ...(wasLastEventCompleted ? { progress: true, progressCarId: car.id } : {}) }
+              : { progress: true, progressCarId: car.id });
             renderView();
           });
         }
