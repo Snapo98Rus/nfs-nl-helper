@@ -108,7 +108,7 @@
 
     <!-- Навигация по разделам -->
     <nav class="max-w-3xl mx-auto px-3 pb-2.5">
-      <div id="mainNavGrid" class="grid grid-cols-3 gap-1.5 bg-tg-card p-1 rounded-2xl border border-tg-border">
+      <div id="mainNavGrid" class="grid grid-cols-4 gap-1.5 bg-tg-card p-1 rounded-2xl border border-tg-border">
         <button
           type="button"
           data-tab="hunt"
@@ -129,6 +129,13 @@
           class="nav-tab-btn touch-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold text-center transition"
         >
           Гайд / Поделиться
+        </button>
+        <button
+          type="button"
+          data-tab="notifications"
+          class="nav-tab-btn touch-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold text-center transition"
+        >
+          Уведомления
         </button>
       </div>
     </nav>
@@ -774,7 +781,7 @@
 
       function loadState() {
         const fallbackCars = createInitialCars();
-        const allowedTabs = ['hunt', 'audit', 'guide'];
+        const allowedTabs = ['hunt', 'audit', 'guide', 'notifications'];
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
           if (!raw) {
@@ -1779,6 +1786,67 @@
           removePendingCarSuggestion,
           refreshCarModerationStatuses
         };
+
+      })();
+
+      // =========================================================================
+      // 3C. ЗАЩИЩЁННЫЙ API TELEGRAM-УВЕДОМЛЕНИЙ
+      // =========================================================================
+      const TelegramNotifications = (function () {
+        const API_URL = 'https://jhhrjtsgippmucbdwlei.supabase.co/functions/v1/telegram-notifications-api';
+
+        function getInitData() {
+          try {
+            return window.Telegram && window.Telegram.WebApp
+              ? String(window.Telegram.WebApp.initData || '')
+              : '';
+          } catch (_) {
+            return '';
+          }
+        }
+
+        function isAvailable() {
+          return Boolean(getInitData()) && TELEGRAM_USER_ID !== 'local_player';
+        }
+
+        async function request(path, method = 'GET', body) {
+          const initData = getInitData();
+          if (!initData || TELEGRAM_USER_ID === 'local_player') {
+            throw new Error('Открой приложение из Telegram, чтобы подключить уведомления');
+          }
+          const response = await fetch(`${API_URL}/${path}`, {
+            method,
+            headers: {
+              'Content-Type': 'application/json',
+              'x-telegram-init-data': initData
+            },
+            body: body === undefined ? undefined : JSON.stringify(body)
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || !data.ok) {
+            const errors = {
+              telegram_bot_start_required: 'Сначала открой бота и отправь ему команду /start',
+              init_data_expired: 'Сессия Telegram устарела. Закрой и заново открой приложение',
+              invalid_init_data_signature: 'Не удалось подтвердить сессию Telegram',
+              no_tickets_available: 'Нет доступных билетов для списания',
+              ticket_recovery_not_running: 'Запас полный — ускорение сейчас не требуется',
+              ticket_timer_not_initialized: 'Сначала синхронизируй билеты и запусти таймер',
+              ticket_due_already: 'Время восстановления уже наступило. Обнови состояние билетов'
+            };
+            throw new Error(errors[data.error] || data.error || `Ошибка API: HTTP ${response.status}`);
+          }
+          return data;
+        }
+
+        return {
+          isAvailable,
+          getSettings: () => request('settings'),
+          saveSettings: (settings) => request('settings', 'POST', settings),
+          getTickets: () => request('tickets'),
+          syncTickets: (payload) => request('tickets-sync', 'POST', payload),
+          spendTicket: () => request('tickets-spend', 'POST', {}),
+          accelerateTicket: () => request('tickets-accelerate', 'POST', {})
+        };
       })();
 
       let state = loadState();
@@ -1803,7 +1871,13 @@
       let currentEventMaterialLastTap = 0;
       let guideEditMode = false;
       let guideNeedsAutoDay = true;
+
       let guideLastCarId = null;
+      let notificationSettingsCache = null;
+      let notificationTicketCache = null;
+      let notificationsLoading = false;
+      let notificationsLoaded = false;
+      let notificationsLoadError = '';
 
       function queuePlayerSuggestion(payload) {
         if (isCurrentUserAdmin()) {
@@ -2033,7 +2107,7 @@
         if (moderationBar) moderationBar.innerHTML = '';
 
         const mainNav = document.querySelector('header nav');
-        if (mainNav) mainNav.classList.toggle('hidden', !state.selectedCarId);
+        if (mainNav) mainNav.classList.toggle('hidden', !state.selectedCarId && state.activeTab !== 'notifications');
 
         const campaignsBar = document.getElementById('editedCampaignsBar');
         if (campaignsBar) {
@@ -3242,6 +3316,232 @@
       // =========================================================================
       // 11. ЕДИНЫЙ РЕНДЕР И ПРИВЯЗКА ОБРАБОТЧИКОВ ВНУТРИ ВЬЮ
       // =========================================================================
+
+      function notificationTimeValue(value) {
+        return typeof value === 'string' && value.length >= 5 ? value.slice(0, 5) : '';
+      }
+
+      function renderNotificationsView() {
+        if (!TelegramNotifications.isAvailable()) {
+          return `<section class="bg-tg-card border border-tg-border rounded-2xl p-4 space-y-2">
+            <h1 class="text-base font-extrabold text-white">Уведомления Telegram</h1>
+            <p class="text-xs text-tg-muted">Этот раздел работает внутри Telegram WebApp. Открой помощник через Telegram, а не в обычной вкладке браузера.</p>
+          </section>`;
+        }
+        if (notificationsLoading) {
+          return `<section class="bg-tg-card border border-tg-border rounded-2xl p-5 text-center space-y-2">
+            <div class="text-sm font-bold text-white">Загружаем настройки уведомлений…</div>
+            <div class="mx-auto h-1.5 w-28 overflow-hidden rounded-full bg-tg-bg"><div class="h-full w-1/2 animate-pulse rounded-full bg-sky-400"></div></div>
+          </section>`;
+        }
+        if (notificationsLoadError) {
+          return `<section class="bg-tg-card border border-rose-500/30 rounded-2xl p-4 space-y-3">
+            <h1 class="text-base font-extrabold text-white">Уведомления Telegram</h1>
+            <p class="text-xs text-rose-300">${escapeHtml(notificationsLoadError)}</p>
+            <button id="retryNotificationLoadBtn" type="button" class="w-full rounded-xl bg-tg-accent px-3 py-2.5 text-xs font-extrabold text-slate-950">Повторить подключение</button>
+          </section>`;
+        }
+
+        const settings = notificationSettingsCache || {};
+        const tickets = notificationTicketCache;
+        const timezone = String(settings.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+        let nextText = 'Таймер ещё не синхронизирован';
+        if (tickets && tickets.current_tickets >= tickets.max_tickets) {
+          nextText = 'Запас полный — восстановление остановлено';
+        } else if (tickets && tickets.next_ticket_at) {
+          const nextDate = new Date(tickets.next_ticket_at);
+          if (!Number.isNaN(nextDate.getTime())) {
+            try {
+              nextText = new Intl.DateTimeFormat('ru-RU', {
+                timeZone: timezone, dateStyle: 'short', timeStyle: 'short'
+              }).format(nextDate) + ' (' + timezone + ')';
+            } catch (_) {
+              nextText = nextDate.toLocaleString('ru-RU');
+            }
+          }
+        }
+        const currentTickets = tickets ? Number(tickets.current_tickets) : '';
+        const maxTickets = tickets && tickets.max_tickets !== null ? Number(tickets.max_tickets) : '';
+        const minutesUntil = tickets && tickets.next_ticket_at
+          ? Math.max(0, Math.min(55, Math.ceil((new Date(tickets.next_ticket_at).getTime() - Date.now()) / 60000)))
+          : '';
+        const timeInput = (id, label, value) => `<label class="block space-y-1"><span class="text-[10px] font-semibold text-tg-muted">${label}</span><input id="${id}" type="time" value="${escapeHtml(notificationTimeValue(value))}" class="w-full rounded-lg border border-tg-border bg-tg-bg px-2.5 py-2 text-xs text-white" /></label>`;
+        const numberInput = (id, label, value, min, max, placeholder = '') => `<label class="block min-w-0 space-y-1"><span class="text-[10px] font-semibold text-tg-muted">${label}</span><input id="${id}" type="number" min="${min}" max="${max}" step="1" value="${value === null || value === undefined ? '' : escapeHtml(String(value))}" placeholder="${placeholder}" class="w-full rounded-lg border border-tg-border bg-tg-bg px-2.5 py-2 text-xs text-white" /></label>`;
+        const checked = (value) => value === true ? 'checked' : '';
+
+        return `
+          <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-3">
+            <div><h1 class="text-base font-extrabold text-white">Уведомления Telegram</h1><p class="text-[11px] text-tg-muted">Бот подключён. Настройки сохраняются на сервере и действуют, даже когда WebApp закрыт.</p></div>
+            <div class="rounded-xl border border-tg-border bg-tg-bg p-3 space-y-2">
+              <div class="flex items-center justify-between gap-2"><b class="text-xs text-white">Билеты</b><span class="text-[10px] text-tg-muted">Восстановление 55 минут</span></div>
+              <div class="flex items-center justify-between"><span class="text-xs text-slate-300">Текущий запас</span><b class="text-sm text-sky-300">${tickets ? currentTickets + ' / ' + maxTickets : 'Не синхронизирован'}</b></div>
+              <div class="text-[11px] text-tg-muted">Следующий билет: ${escapeHtml(nextText)}</div>
+              <div class="grid grid-cols-2 gap-2">
+                ${numberInput('notificationCurrentTickets','Сейчас билетов',currentTickets,0,99,'Например, 3')}
+                ${numberInput('notificationMaxTickets','Максимум билетов',maxTickets,1,99,'Укажи свой максимум')}
+              </div>
+              ${numberInput('notificationMinutesUntil','Минут до следующего билета',minutesUntil,0,55,'Необязательно')}
+              <p class="text-[10px] text-tg-muted">Если таймер уже идёт, укажи оставшееся время. Если оставить поле пустым, при отсутствии активного таймера начнётся новый цикл на 55 минут.</p>
+              <button id="syncNotificationTicketsBtn" type="button" class="w-full rounded-xl bg-tg-accent px-3 py-2.5 text-xs font-extrabold text-slate-950">Синхронизировать билеты</button>
+              <div class="grid grid-cols-2 gap-2">
+                <button id="spendNotificationTicketBtn" type="button" ${!tickets || currentTickets <= 0 ? 'disabled' : ''} class="rounded-xl border border-amber-400/40 bg-amber-500/10 px-2 py-2.5 text-xs font-bold text-amber-200 disabled:opacity-40">Потратил билет</button>
+                <button id="accelerateNotificationTicketBtn" type="button" ${!tickets || currentTickets >= maxTickets || !tickets.next_ticket_at ? 'disabled' : ''} class="rounded-xl border border-sky-400/40 bg-sky-500/10 px-2 py-2.5 text-xs font-bold text-sky-200 disabled:opacity-40">Ускорил на 25%</button>
+              </div>
+              <p class="text-[10px] text-tg-muted">Эти кнопки отмечают действия, которые ты уже выполнил в игре. Бот также принимает команды /spent, /accelerate и /tickets.</p>
+            </div>
+
+            <form id="notificationSettingsForm" class="space-y-3">
+              <div class="rounded-xl border border-tg-border bg-tg-bg p-3 space-y-3">
+                <div class="flex items-center justify-between gap-2"><b class="text-xs text-white">Уведомления о билетах</b><input id="ticketNotificationsEnabled" type="checkbox" class="h-4 w-4 accent-sky-400" ${checked(settings.ticket_notifications_enabled)} /></div>
+                <div class="grid grid-cols-2 gap-2">
+                  ${numberInput('ticketEachWarningMinutes','Перед каждым билетом (мин.)',settings.ticket_each_warning_minutes,0,180,'Не задано')}
+                  ${numberInput('ticketFullWarningMinutes','Перед полным запасом (мин.)',settings.ticket_full_warning_minutes,0,180,'Не задано')}
+                </div>
+                <p class="text-[10px] text-tg-muted">Оставь поле пустым, чтобы отключить соответствующее предварительное предупреждение. 0 — уведомить в момент события.</p>
+                <div class="flex items-center justify-between gap-2"><span class="text-xs text-slate-300">Не беспокоить для билетов</span><input id="ticketDndEnabled" type="checkbox" class="h-4 w-4 accent-sky-400" ${checked(settings.ticket_dnd_enabled)} /></div>
+                <div class="grid grid-cols-2 gap-2">
+                  ${timeInput('ticketDndStart','Начало тихого времени',settings.ticket_dnd_start)}
+                  ${timeInput('ticketDndEnd','Окончание тихого времени',settings.ticket_dnd_end)}
+                </div>
+              </div>
+              <div class="rounded-xl border border-tg-border bg-tg-bg p-3 space-y-3">
+                <div class="flex items-center justify-between gap-2"><b class="text-xs text-white">Магазин</b><input id="storeNotificationsEnabled" type="checkbox" class="h-4 w-4 accent-sky-400" ${checked(settings.store_notifications_enabled)} /></div>
+                <p class="text-[10px] text-tg-muted">Бот проверяет обновление магазина каждый час и отправляет отдельное сообщение по каждой активной машине/событию внутри выбранного интервала.</p>
+                <div class="grid grid-cols-2 gap-2">
+                  ${timeInput('storeWindowStart','Начало интервала',settings.store_window_start)}
+                  ${timeInput('storeWindowEnd','Конец интервала',settings.store_window_end)}
+                </div>
+              </div>
+              <div class="rounded-xl border border-tg-border bg-tg-bg p-3 space-y-2">
+                <b class="text-xs text-white">Часовой пояс</b>
+                <input id="notificationTimezone" type="text" maxlength="100" value="${escapeHtml(timezone)}" placeholder="Europe/Berlin" class="w-full rounded-lg border border-tg-border bg-tg-card px-2.5 py-2 text-xs text-white" />
+                <p class="text-[10px] text-tg-muted">Укажи часовой пояс IANA, например Europe/Berlin или Europe/Moscow. Он используется для тихого времени и магазина.</p>
+              </div>
+              <button id="saveNotificationSettingsBtn" type="submit" class="w-full rounded-xl bg-emerald-500 px-3 py-3 text-xs font-extrabold text-slate-950">Сохранить настройки уведомлений</button>
+            </form>
+          </section>`;
+      }
+
+      async function loadNotificationsData() {
+        if (notificationsLoading || notificationsLoaded) return;
+        notificationsLoading = true;
+        notificationsLoadError = '';
+        renderView();
+        try {
+          const [settingsResult, ticketsResult] = await Promise.all([
+            TelegramNotifications.getSettings(),
+            TelegramNotifications.getTickets()
+          ]);
+          notificationSettingsCache = settingsResult.settings || {};
+          notificationTicketCache = ticketsResult.tickets || null;
+          notificationsLoaded = true;
+        } catch (error) {
+          notificationsLoadError = error && error.message ? error.message : 'Не удалось загрузить настройки уведомлений';
+        } finally {
+          notificationsLoading = false;
+          if (state.activeTab === 'notifications') renderView();
+        }
+      }
+
+      function bindNotificationsEvents() {
+        const retry = document.getElementById('retryNotificationLoadBtn');
+        if (retry) retry.addEventListener('click', () => {
+          notificationsLoaded = false;
+          loadNotificationsData();
+        });
+
+        const syncBtn = document.getElementById('syncNotificationTicketsBtn');
+        if (syncBtn) syncBtn.addEventListener('click', async () => {
+          const current = Number(document.getElementById('notificationCurrentTickets')?.value);
+          const maximum = Number(document.getElementById('notificationMaxTickets')?.value);
+          const minutesRaw = document.getElementById('notificationMinutesUntil')?.value ?? '';
+          if (!Number.isInteger(current) || !Number.isInteger(maximum) || maximum < 1 || current < 0 || current > maximum) {
+            showToast('Проверь текущее и максимальное количество билетов');
+            return;
+          }
+          const payload = { current_tickets: current, max_tickets: maximum };
+          if (minutesRaw !== '') {
+            const minutes = Number(minutesRaw);
+            if (!Number.isInteger(minutes) || minutes < 0 || minutes > 55) {
+              showToast('Остаток времени должен быть от 0 до 55 минут');
+              return;
+            }
+            payload.minutes_until_next = minutes;
+          }
+          syncBtn.disabled = true;
+          try {
+            const result = await TelegramNotifications.syncTickets(payload);
+            notificationTicketCache = result.tickets;
+            renderView();
+            showToast('Билеты синхронизированы');
+          } catch (error) {
+            showToast(error.message || 'Не удалось синхронизировать билеты');
+            syncBtn.disabled = false;
+          }
+        });
+
+        const spendBtn = document.getElementById('spendNotificationTicketBtn');
+        if (spendBtn) spendBtn.addEventListener('click', async () => {
+          if (!window.confirm('Подтвердить, что ты потратил один билет в игре?')) return;
+          spendBtn.disabled = true;
+          try {
+            const result = await TelegramNotifications.spendTicket();
+            notificationTicketCache = result.tickets;
+            renderView();
+            showToast('Потраченный билет учтён');
+          } catch (error) {
+            showToast(error.message || 'Не удалось учесть билет');
+            spendBtn.disabled = false;
+          }
+        });
+
+        const accelerateBtn = document.getElementById('accelerateNotificationTicketBtn');
+        if (accelerateBtn) accelerateBtn.addEventListener('click', async () => {
+          if (!window.confirm('Подтвердить, что ты ускорил восстановление в игре? Остаток времени уменьшится на 25%.')) return;
+          accelerateBtn.disabled = true;
+          try {
+            const result = await TelegramNotifications.accelerateTicket();
+            notificationTicketCache = result.tickets;
+            renderView();
+            showToast('Ускорение учтено');
+          } catch (error) {
+            showToast(error.message || 'Не удалось учесть ускорение');
+            accelerateBtn.disabled = false;
+          }
+        });
+
+        const form = document.getElementById('notificationSettingsForm');
+        if (form) form.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          const value = (id) => document.getElementById(id)?.value ?? '';
+          const nullableTime = (id) => value(id) || null;
+          const nullableMinutes = (id) => value(id) === '' ? null : Number(value(id));
+          const patch = {
+            timezone: value('notificationTimezone').trim(),
+            ticket_notifications_enabled: Boolean(document.getElementById('ticketNotificationsEnabled')?.checked),
+            ticket_each_warning_minutes: nullableMinutes('ticketEachWarningMinutes'),
+            ticket_full_warning_minutes: nullableMinutes('ticketFullWarningMinutes'),
+            ticket_dnd_enabled: Boolean(document.getElementById('ticketDndEnabled')?.checked),
+            ticket_dnd_start: nullableTime('ticketDndStart'),
+            ticket_dnd_end: nullableTime('ticketDndEnd'),
+            store_notifications_enabled: Boolean(document.getElementById('storeNotificationsEnabled')?.checked),
+            store_window_start: nullableTime('storeWindowStart'),
+            store_window_end: nullableTime('storeWindowEnd')
+          };
+          const saveBtn = document.getElementById('saveNotificationSettingsBtn');
+          if (saveBtn) saveBtn.disabled = true;
+          try {
+            const result = await TelegramNotifications.saveSettings(patch);
+            notificationSettingsCache = result.settings || { ...notificationSettingsCache, ...patch };
+            renderView();
+            showToast('Настройки уведомлений сохранены');
+          } catch (error) {
+            showToast(error.message || 'Не удалось сохранить настройки');
+            if (saveBtn) saveBtn.disabled = false;
+          }
+        });
+      }
+
       function renderView() {
         const mainEl = document.getElementById('appMain');
         if (!mainEl) return;
@@ -3250,6 +3550,12 @@
           return;
         }
         renderHeaderAndNav();
+        if (state.activeTab === 'notifications') {
+          mainEl.innerHTML = renderNotificationsView();
+          bindNotificationsEvents();
+          if (!notificationsLoaded && !notificationsLoading && !notificationsLoadError) loadNotificationsData();
+          return;
+        }
         if (!state.selectedCarId) {
           mainEl.innerHTML = '';
           return;
