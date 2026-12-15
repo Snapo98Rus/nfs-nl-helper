@@ -324,6 +324,16 @@ Deno.serve(async (req: Request) => {
           "return=minimal",
         );
       }
+      if (patch.ticket_dnd_enabled !== undefined ||
+          patch.ticket_dnd_start !== undefined ||
+          patch.ticket_dnd_end !== undefined) {
+        await dbRequest(
+          `telegram_notification_deliveries?telegram_user_id=eq.${encodeURIComponent(telegramUser.id)}&category=in.(ticket_cycle_started,ticket_restored_warning,ticket_full_warning)&status=in.(queued,failed)`,
+          "PATCH",
+          { next_attempt_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          "return=minimal",
+        );
+      }
       return json({ ok: true, settings: Array.isArray(rows) ? rows[0] : rows });
     }
 
