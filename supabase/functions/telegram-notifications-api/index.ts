@@ -66,6 +66,10 @@ async function verifyTelegramInitData(raw: string): Promise<{ id: string }> {
   if (!raw || raw.length > 16_384) throw new Error("invalid_init_data");
 
   const params = new URLSearchParams(raw);
+  const entries = Array.from(params.entries());
+  if (new Set(entries.map(([key]) => key)).size !== entries.length) {
+    throw new Error("duplicate_init_data_field");
+  }
   const hashes = params.getAll("hash");
   const authDates = params.getAll("auth_date");
   const users = params.getAll("user");
@@ -83,7 +87,7 @@ async function verifyTelegramInitData(raw: string): Promise<{ id: string }> {
     throw new Error("init_data_expired");
   }
 
-  const checkString = Array.from(params.entries())
+  const checkString = entries
     .filter(([key]) => key !== "hash")
     .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
     .map(([key, value]) => `${key}=${value}`)
@@ -351,7 +355,7 @@ Deno.serve(async (req: Request) => {
     const authErrors = new Set([
       "invalid_init_data", "invalid_init_data_fields", "invalid_init_data_hash",
       "init_data_expired", "invalid_init_data_signature", "invalid_init_data_user",
-      "invalid_init_data_user_id", "telegram_bot_start_required",
+      "invalid_init_data_user_id", "duplicate_init_data_field", "telegram_bot_start_required",
     ]);
     if (authErrors.has(message)) return json({ ok: false, error: message }, 401);
 
