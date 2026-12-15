@@ -233,8 +233,10 @@ JSONB `snapshot`, признак активности и время расчёт
 
 ## 12. Атомарные операции с билетами и API уведомлений
 
-Миграция `20261215123000_add_atomic_ticket_notification_operations.sql`
-создала три серверные функции PostgreSQL:
+Миграция `20261215123235_add_atomic_ticket_notification_operations.sql`
+создала базовые серверные функции PostgreSQL. Миграция
+`20261215123405_fix_ticket_spend_elapsed_recovery.sql` добавила догоняющий
+расчёт уже истёкших циклов перед списанием билета:
 
 | Функция | Назначение |
 |---|---|
@@ -297,11 +299,11 @@ JSONB `snapshot`, признак активности и время расчёт
 
 ## 13. Команды бота для управления билетами
 
-Миграция `20261215140000_allow_bot_ticket_actions.sql` разрешает
+Миграция `20261215123508_allow_bot_ticket_actions.sql` разрешает
 серверным операциям списания и ускорения принимать источник `app` или
 `bot`; источник сохраняется в `telegram_ticket_state.last_sync_source`.
 
-Миграция `20261215143000_add_idempotent_telegram_ticket_actions.sql`
+Миграция `20261215123519_add_idempotent_telegram_ticket_actions.sql`
 создала таблицу `public.telegram_ticket_action_updates`:
 
 | Столбец | Тип | NULL | Назначение |
