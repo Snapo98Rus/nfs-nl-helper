@@ -63,7 +63,7 @@
 </head>
 <body class="min-h-screen bg-tg-bg text-tg-text flex flex-col">
   <!-- Верхняя панель -->
-  <header class="sticky top-0 z-30 bg-tg-bg/95 backdrop-blur border-b border-tg-border">
+  <header class="relative z-30 bg-tg-bg/95 backdrop-blur border-b border-tg-border">
     <div class="max-w-3xl mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
       <div class="flex items-center gap-2 min-w-0 flex-1">
         <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 to-indigo-600 flex items-center justify-center font-extrabold text-sm text-white shrink-0 shadow">
@@ -133,6 +133,20 @@
       </div>
     </nav>
   </header>
+
+  <!-- Компактная навигация появляется после прокрутки основной шапки -->
+  <div id="compactNavBar" class="hidden fixed top-0 inset-x-0 z-40 bg-tg-bg/95 backdrop-blur border-b border-tg-border shadow-lg">
+    <div class="max-w-3xl mx-auto px-2 py-1.5 flex items-center gap-1.5">
+      <button id="compactNavTopBtn" type="button" class="touch-btn shrink-0 max-w-[92px] rounded-lg border border-tg-border bg-tg-card px-2 py-2 text-[10px] font-bold text-tg-muted truncate" title="Вернуться к началу приложения">
+        <span id="compactNavCarName">Событие</span>
+      </button>
+      <div class="grid grid-cols-3 flex-1 gap-1 bg-tg-card p-1 rounded-xl border border-tg-border">
+        <button type="button" data-compact-tab="hunt" class="compact-nav-tab-btn touch-btn rounded-lg px-1 py-2 text-[10px] font-extrabold text-center transition">Добыча</button>
+        <button type="button" data-compact-tab="audit" class="compact-nav-tab-btn touch-btn rounded-lg px-1 py-2 text-[10px] font-extrabold text-center transition">Расчёты</button>
+        <button type="button" data-compact-tab="guide" class="compact-nav-tab-btn touch-btn rounded-lg px-1 py-2 text-[10px] font-extrabold text-center transition">Гайд</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Основной контент -->
   <main id="appMain" class="flex-1 max-w-3xl w-full mx-auto px-3 pt-3 pb-24 space-y-3"></main>
@@ -2017,6 +2031,33 @@
         btn.href = `./admin.html?tg_id=${encodeURIComponent(idParam)}`;
       }
 
+      function updateCompactNavBar() {
+        const bar = document.getElementById('compactNavBar');
+        const mainNav = document.getElementById('mainNavGrid');
+        if (!bar) return;
+
+        const shouldShow = Boolean(
+          state.selectedCarId &&
+          mainNav &&
+          mainNav.getBoundingClientRect().bottom <= 0
+        );
+        bar.classList.toggle('hidden', !shouldShow);
+
+        const carLabel = document.getElementById('compactNavCarName');
+        const car = state.cars.find((item) => String(item.id) === String(state.selectedCarId));
+        if (carLabel) {
+          carLabel.textContent = car ? car.name : 'Событие';
+          carLabel.title = car ? car.name : 'Вернуться к началу приложения';
+        }
+
+        document.querySelectorAll('.compact-nav-tab-btn').forEach((btn) => {
+          const active = btn.getAttribute('data-compact-tab') === state.activeTab;
+          btn.className = `compact-nav-tab-btn touch-btn rounded-lg px-1 py-2 text-[10px] font-extrabold text-center transition ${
+            active ? 'bg-tg-accent text-slate-950 shadow' : 'text-tg-muted'
+          }`;
+        });
+      }
+
       function renderHeaderAndNav() {
         syncAdminPanelButton();
 
@@ -2220,6 +2261,7 @@
               : 'text-tg-muted hover:text-white'
           }`;
         });
+        updateCompactNavBar();
       }
 
       // =========================================================================
@@ -4138,6 +4180,25 @@
             renderView();
           });
         });
+
+        document.querySelectorAll('.compact-nav-tab-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const tab = btn.getAttribute('data-compact-tab');
+            if (!tab) return;
+            if (tab !== 'guide') guideEditMode = false;
+            if (tab === 'guide') guideNeedsAutoDay = true;
+            state.activeTab = tab;
+            scheduleSave();
+            renderView();
+          });
+        });
+
+        const compactTopBtn = document.getElementById('compactNavTopBtn');
+        if (compactTopBtn) compactTopBtn.addEventListener('click', () => {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+        window.addEventListener('scroll', updateCompactNavBar, { passive: true });
+        window.addEventListener('resize', updateCompactNavBar);
 
         const closeModalBtn = document.getElementById('closeAddCarModalBtn');
         if (closeModalBtn) closeModalBtn.addEventListener('click', closeAddCarModal);
