@@ -1845,7 +1845,8 @@
           getTickets: () => request('tickets'),
           syncTickets: (payload) => request('tickets-sync', 'POST', payload),
           spendTicket: () => request('tickets-spend', 'POST', {}),
-          accelerateTicket: () => request('tickets-accelerate', 'POST', {})
+          accelerateTicket: () => request('tickets-accelerate', 'POST', {}),
+          saveEventSnapshot: (payload) => request('events-snapshot', 'POST', payload)
         };
       })();
 
@@ -1878,6 +1879,9 @@
       let notificationsLoading = false;
       let notificationsLoaded = false;
       let notificationsLoadError = '';
+      let notificationSnapshotTimer = null;
+      let notificationSnapshotSyncInFlight = false;
+      let notificationSnapshotSyncPending = false;
 
       function queuePlayerSuggestion(payload) {
         if (isCurrentUserAdmin()) {
@@ -1916,6 +1920,7 @@
               badge.className = 'text-[11px] font-medium px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/25';
             }
             CloudStorage.syncDebounced(state, syncOptionsToSend);
+            scheduleNotificationSnapshotSync();
           } catch (_) {}
         }, 120);
       }
@@ -3317,6 +3322,133 @@
       // 11. ЕДИНЫЙ РЕНДЕР И ПРИВЯЗКА ОБРАБОТЧИКОВ ВНУТРИ ВЬЮ
       // =========================================================================
 
+
+      function hasNotificationProgress(value) {
+        if (value === true) return true;
+        if (typeof value === 'number') return value > 0;
+        if (Array.isArray(value)) return value.some(hasNotificationProgress);
+        if (value && typeof value === 'object') return Object.values(value).some(hasNotificationProgress);
+        return false;
+      }
+
+      function isNotificationEventActive(progress) {
+        if (!progress || typeof progress !== 'object' || progress.eventCompleted === true) return false;
+        if (Array.isArray(progress.actionHistory) && progress.actionHistory.length) return true;
+        return [
+          progress.loggedParts,
+          progress.warehouseStock,
+          progress.checkedConversions,
+          progress.completedDays,
+          progress.completedSubEvents,
+          progress.calculatorWarehouse,
+          progress.calculatorGarage
+        ].some(hasNotificationProgress);
+      }
+
+      function buildNotificationEventSnapshot(car, stats) {
+        const prioritySystems = ['turbo', 'wheels', 'nitro'];
+        const priorityItems = stats.items.filter((item) =>
+          item.part.tier === 3 &&
+          prioritySystems.includes(item.part.system) &&
+          (item.neededToFarm > 0 || item.fixedRemaining > 0)
+        ).sort((a, b) => prioritySystems.indexOf(a.part.system) - prioritySystems.indexOf(b.part.system));
+        const priorityIds = new Set(priorityItems.map((item) => item.part.id));
+        const otherItems = stats.items
+          .filter((item) => !priorityIds.has(item.part.id) && item.remainingToHunt > 0)
+          .sort((a, b) => b.remainingToHunt - a.remainingToHunt || a.part.name.localeCompare(b.part.name, 'ru'))
+          .slice(0, 3);
+
+        const lines = [
+          `🚗 ${car.name}`,
+          'Сводка по активному событию',
+          `Прогресс по цели фарма: ${stats.progressPercent}%`,
+          '',
+          'Переделочники в приоритете:'
+        ];
+        if (priorityItems.length) {
+          priorityItems.forEach((item) => {
+            lines.push(`• ${item.part.name}: цель ${item.neededToFarm}, отмечено ${item.logged}, склад ${item.stock}`);
+            if (item.fixedRemaining > 0) lines.push(`  Фикс для сверки ещё не отмечен: ${item.fixedRemaining}`);
+          });
+        } else {
+          lines.push('• Турбо, колёса и нитро: дефицита по текущей цели нет.');
+        }
+
+        lines.push('', 'Топ-3 остальных материалов:');
+        if (otherItems.length) {
+          otherItems.forEach((item) => {
+            lines.push(`• ${item.part.name}: осталось по цели ${item.remainingToHunt}, склад ${item.stock}`);
+            if (item.fixedRemaining > 0) lines.push(`  Фикс для сверки ещё не отмечен: ${item.fixedRemaining}`);
+          });
+        } else {
+          lines.push('• Других материалов с незакрытой целью нет.');
+        }
+        lines.push('', 'Фиксированные награды показываются отдельно для сверки и не уменьшают цель фарма.');
+
+        return {
+          version: 1,
+          message: lines.join('\n').slice(0, 3500),
+          progressPercent: stats.progressPercent,
+          materials: stats.items.map((item) => ({
+            id: item.part.id,
+            name: item.part.name,
+            system: item.part.system,
+            tier: item.part.tier,
+            neededToFarm: item.neededToFarm,
+            logged: item.logged,
+            stock: item.stock,
+            remainingToHunt: item.remainingToHunt,
+            fixedTotal: item.fixedTotal,
+            fixedReceived: item.fixedReceived,
+            fixedRemaining: item.fixedRemaining
+          }))
+        };
+      }
+
+      async function syncNotificationEventSnapshots() {
+        if (!TelegramNotifications.isAvailable() || !state || !Array.isArray(state.cars)) return;
+        if (notificationSnapshotSyncInFlight) {
+          notificationSnapshotSyncPending = true;
+          return;
+        }
+        notificationSnapshotSyncInFlight = true;
+        try {
+          const snapshots = state.cars.map((car) => {
+            const progress = state.progressByCar && state.progressByCar[car.id]
+              ? state.progressByCar[car.id]
+              : createEmptyCarProgress(car);
+            const active = isNotificationEventActive(progress);
+            const stats = computeEventStats(car, progress);
+            return {
+              car_id: String(car.id),
+              event_id: String(car.id),
+              car_name: String(car.name || car.id),
+              event_name: String(car.name || car.id),
+              is_active: active,
+              snapshot: active
+                ? buildNotificationEventSnapshot(car, stats)
+                : { version: 1, message: '', materials: [] }
+            };
+          });
+          await Promise.all(snapshots.map((snapshot) =>
+            TelegramNotifications.saveEventSnapshot(snapshot).catch(() => null)
+          ));
+        } finally {
+          notificationSnapshotSyncInFlight = false;
+          if (notificationSnapshotSyncPending) {
+            notificationSnapshotSyncPending = false;
+            clearTimeout(notificationSnapshotTimer);
+            notificationSnapshotTimer = setTimeout(() => syncNotificationEventSnapshots(), 500);
+          }
+        }
+      }
+
+      function scheduleNotificationSnapshotSync() {
+        if (!TelegramNotifications.isAvailable()) return;
+        clearTimeout(notificationSnapshotTimer);
+        notificationSnapshotTimer = setTimeout(() => syncNotificationEventSnapshots(), 1200);
+      }
+
       function notificationTimeValue(value) {
         return typeof value === 'string' && value.length >= 5 ? value.slice(0, 5) : '';
       }
@@ -3435,6 +3567,7 @@
           notificationSettingsCache = settingsResult.settings || {};
           notificationTicketCache = ticketsResult.tickets || null;
           notificationsLoaded = true;
+          if (notificationSettingsCache.store_notifications_enabled) scheduleNotificationSnapshotSync();
         } catch (error) {
           notificationsLoadError = error && error.message ? error.message : 'Не удалось загрузить настройки уведомлений';
         } finally {
@@ -3533,6 +3666,7 @@
           try {
             const result = await TelegramNotifications.saveSettings(patch);
             notificationSettingsCache = result.settings || { ...notificationSettingsCache, ...patch };
+            if (notificationSettingsCache.store_notifications_enabled) scheduleNotificationSnapshotSync();
             renderView();
             showToast('Настройки уведомлений сохранены');
           } catch (error) {
@@ -4564,6 +4698,7 @@
           CloudStorage.initAndSync(state, () => {
             isInitialSyncPending = false;
             renderView();
+            scheduleNotificationSnapshotSync();
           });
         } else {
           isInitialSyncPending = false;
