@@ -85,7 +85,7 @@ async function verifyTelegramInitData(raw: string): Promise<{ id: string }> {
 
   const checkString = Array.from(params.entries())
     .filter(([key]) => key !== "hash")
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
     .map(([key, value]) => `${key}=${value}`)
     .join("\n");
 
@@ -137,6 +137,12 @@ async function dbRequest(path: string, method = "GET", body?: unknown, prefer?: 
       ? String((data as { message: unknown }).message)
       : `database_http_${response.status}`;
     console.error("Notification API database request failed", response.status, message.slice(0, 300));
+    const safeRpcErrors = new Set([
+      "invalid_ticket_counts", "invalid_minutes_until_next", "ticket_state_not_initialized",
+      "no_tickets_available", "ticket_maximum_not_initialized", "ticket_recovery_not_running",
+      "ticket_timer_not_initialized", "ticket_due_already",
+    ]);
+    if (safeRpcErrors.has(message)) throw new Error(message);
     throw new Error("database_request_failed");
   }
   return data;
