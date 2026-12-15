@@ -153,3 +153,79 @@ CHECK-ограничения. Это не является полной схем
 - Политики RLS: отсутствуют; таблица предназначена только для Edge Function с service role.
 - Записи создаются/обновляются после команды `/start` в личном чате с ботом.
 - Запись привязки не включает подписку на отдельные категории уведомлений.
+
+
+## 11. Основные таблицы Telegram-уведомлений
+
+Созданы миграцией `20261215113937_create_telegram_notification_core.sql`.
+Все четыре таблицы ссылаются на `telegram_notification_users.telegram_user_id`
+и удаляются каскадно при удалении привязки Telegram. На всех включён RLS;
+политик для клиентских ролей нет, права отозваны у `public`, `anon`,
+`authenticated`; полный доступ оставлен только `service_role`.
+
+### `public.telegram_notification_settings`
+
+| Столбец | Тип | NULL | Назначение |
+|---|---|---:|---|
+| `telegram_user_id` | text | NO | PK и FK на Telegram-привязку |
+| `timezone` | text | NO | Часовой пояс IANA; значение по умолчанию UTC |
+| `ticket_notifications_enabled` | boolean | NO | Включены ли уведомления о билетах |
+| `ticket_each_warning_minutes` | smallint | YES | Предупреждение перед каждым восстановлением; NULL — не задано |
+| `ticket_full_warning_minutes` | smallint | YES | Предупреждение перед полным запасом; NULL — не задано |
+| `ticket_dnd_enabled` | boolean | NO | Включён ли режим «Не беспокоить» для билетов |
+| `ticket_dnd_start`, `ticket_dnd_end` | time | YES | Границы тихого времени |
+| `store_notifications_enabled` | boolean | NO | Включены ли уведомления магазина |
+| `store_window_start`, `store_window_end` | time | YES | Временное окно магазина в часовом поясе пользователя |
+| `created_at`, `updated_at` | timestamptz | NO | Временные метки |
+
+Параметры предупреждений не получают значения по умолчанию:
+NULL означает, что интервал ещё не настроен. При включении DND или магазина
+обе границы соответствующего временного окна обязательны.
+
+### `public.telegram_ticket_state`
+
+| Столбец | Тип | NULL | Назначение |
+|---|---|---:|---|
+| `telegram_user_id` | text | NO | PK и FK на Telegram-привязку |
+| `current_tickets` | integer | NO | Текущее количество билетов |
+| `max_tickets` | integer | YES | Индивидуальный максимум; NULL до синхронизации |
+| `next_ticket_at` | timestamptz | YES | Время ближайшего восстановления |
+| `last_accelerated_at` | timestamptz | YES | Последнее подтверждённое ускорение |
+| `last_synced_at` | timestamptz | YES | Последняя синхронизация состояния |
+| `last_sync_source` | text | YES | Источник синхронизации: app или bot |
+| `updated_at` | timestamptz | NO | Время обновления |
+
+В таблице не задан лимит ускорений в сутки. Продолжительность восстановления
+55 минут и сокращение оставшегося времени на 25% реализуются серверной
+логикой, а не изменяемыми пользовательскими нормами.
+
+### `public.telegram_notification_event_snapshots`
+
+Хранит последний снимок расчётов по каждой активной машине и событию:
+`telegram_user_id`, `car_id`, `event_id`, названия машины и события,
+JSONB `snapshot`, признак активности и время расчёта. Уникальность:
+`(telegram_user_id, car_id, event_id)`.
+
+**Формат JSONB snapshot ещё не зафиксирован.** Он будет определён при
+подключении существующей функции `computeEventStats`; сервер не должен
+самостоятельно пересчитывать нормы материалов или вычитать `fixedTotal`
+из `neededToFarm`.
+
+### `public.telegram_notification_deliveries`
+
+Журнал/очередь отправки с категорией уведомления, уникальным
+`dedupe_key` на пользователя, JSONB payload, статусом
+(`queued`, `sending`, `sent`, `failed`), временем отправки,
+следующей попытки, счётчиком попыток и последней ошибкой. Уникальный
+ключ защищает от повторного создания одного и того же уведомления.
+
+Категории: `ticket_cycle_started`, `ticket_restored_warning`,
+`ticket_full_warning`, `store_update`.
+
+Индексы очереди, ближайшего восстановления, активных снимков и истории
+доставок созданы и проверены запросами к PostgreSQL.
+
+**Проверка после миграции 2026-12-15:** все четыре таблицы и их столбцы
+обнаружены в `information_schema`; RLS включён на каждой; политик нет;
+ограничения, внешние ключи и индексы подтверждены через системные
+каталоги PostgreSQL.
