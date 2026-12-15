@@ -235,18 +235,24 @@ function validateSettingsPatch(input: unknown, current: Record<string, unknown>)
     }
   }
 
-  if (merged.ticket_dnd_enabled !== true) {
-    // When disabled, empty or partially configured times are permitted.
-  } else if (!validateTime(merged.ticket_dnd_start) || !validateTime(merged.ticket_dnd_end) ||
-      merged.ticket_dnd_start === merged.ticket_dnd_end) {
+  const dndStart = merged.ticket_dnd_start;
+  const dndEnd = merged.ticket_dnd_end;
+  const dndHasAny = dndStart !== null && dndStart !== undefined || dndEnd !== null && dndEnd !== undefined;
+  if (merged.ticket_dnd_enabled === true &&
+      (!validateTime(dndStart) || !validateTime(dndEnd) || dndStart === dndEnd)) {
+    throw new Error("ticket_dnd_window_required");
+  }
+  if (merged.ticket_dnd_enabled !== true && dndHasAny &&
+      (!validateTime(dndStart) || !validateTime(dndEnd) || dndStart === dndEnd)) {
     throw new Error("ticket_dnd_window_required");
   }
 
-  if (merged.store_notifications_enabled === true) {
-    if (!validateTime(merged.store_window_start) || !validateTime(merged.store_window_end) ||
-        merged.store_window_start === merged.store_window_end) {
-      throw new Error("store_window_required");
-    }
+  const storeStart = merged.store_window_start;
+  const storeEnd = merged.store_window_end;
+  const storeHasAny = storeStart !== null && storeStart !== undefined || storeEnd !== null && storeEnd !== undefined;
+  if (storeHasAny &&
+      (!validateTime(storeStart) || !validateTime(storeEnd) || storeStart === storeEnd)) {
+    throw new Error("store_window_required");
   }
 
   const result: Record<string, unknown> = { updated_at: new Date().toISOString() };
