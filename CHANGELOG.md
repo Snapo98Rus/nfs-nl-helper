@@ -17,6 +17,17 @@
 
 ## История
 
+### 2026-12-15 — Первый этап Telegram-уведомлений: регистрация чата
+
+- **Область:** Supabase, Edge Functions, документация проекта.
+- **Что изменено:** создана таблица `public.telegram_notification_users` с RLS и доступом только для серверной роли; развёрнута Edge Function `telegram-webhook` (JWT-проверка отключена для Telegram webhook, входящие запросы проверяются по `TELEGRAM_WEBHOOK_SECRET`). Команда `/start` сохраняет Telegram user ID и private chat ID; `/help` отвечает справкой. Добавлен защищённый маршрут `/setup` для установки webhook через Telegram Bot API.
+- **Совместимость:** `index.html`, `admin.html`, кнопка меню WebApp и существующие таблицы прогресса не изменялись. Ранее webhook отсутствовал, поэтому переносить или замещать его не требовалось.
+- **Проверки:** миграция применена; SQL-проверка подтвердила RLS включён, SELECT для `anon` и `authenticated` запрещён, INSERT для `service_role` разрешён. Edge Function успешно развёрнута (версия 2). Фактическая установка webhook и тест `/start` ожидают добавления секрета `TELEGRAM_WEBHOOK_SECRET`.
+- **Файлы изменены:** `supabase/functions/telegram-webhook/index.ts`, `supabase/migrations/20261215140000_create_telegram_notification_users.sql`, `DATABASE_SCHEMA.md`, `CHANGELOG.md`.
+- **Файлы без изменений:** `index.html`, `admin.html`, существующие таблицы и политики RLS.
+- **Дальнейшие действия:** добавить `TELEGRAM_WEBHOOK_SECRET` в Supabase Secrets, вызвать защищённый маршрут `/setup`, проверить webhook через `getWebhookInfo` и протестировать `/start`.
+
+
 ### 2026-12-14 — UPDATE 13: режим редактирования гайда и склад калькулятора
 
 - **Область:** `index.html`.
