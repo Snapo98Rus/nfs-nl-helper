@@ -2144,8 +2144,8 @@
             const goals = clonePartMap((car.requirementsByStars && car.requirementsByStars[starKey]) || {}, 0);
             carProgress.loggedParts = clonePartMap(goals, 0);
             carProgress.eventCompleted = true;
-            carProgress.checkedConversions = {};
-            PARTS_CATALOG.filter((part) => part.tier === 3 && Number(goals[part.id] || 0) > 0).forEach((part) => { carProgress.checkedConversions[part.id] = true; });
+            // Завершение события не означает, что переделочники были куплены:
+            // состояние галочек покупок остаётся только результатом ручных отметок.
             state.editedCarIds = (state.editedCarIds || []).filter((x) => String(x) !== String(id));
             eventActionMenuCarId = null;
             pushHistory(carProgress, 'Прогресс события отмечен выполненным (100%)');
@@ -2227,15 +2227,28 @@
       // =========================================================================
       function renderHuntView(car, prog, stats) {
         const conversionItems = stats.items.filter(
-          (it) => it.part.tier === 3 && (it.neededToFarm > 0 || Boolean(prog.checkedConversions[it.part.id]))
+          (it) => it.part.tier === 3 && (
+            it.neededToFarm > 0 ||
+            it.logged > 0 ||
+            it.stock > 0 ||
+            Boolean(prog.checkedConversions[it.part.id])
+          )
         );
         const checkedConvCount = conversionItems.filter((it) => Boolean(prog.checkedConversions[it.part.id])).length;
 
-        const availableItems = stats.items.filter((it) => it.part.tier !== 3 && it.remainingToHunt > 0);
-        const availableHuntCount = availableItems.length;
+        // Переделочники участвуют в общем списке приоритетов и фильтрах.
+        // Для них сохраняем отображение, пока есть цель, остаток на складе или отметка покупки.
+        const huntSourceItems = stats.items.filter((it) => {
+          if (showZeroHuntItems) return true;
+          if (it.part.tier === 3) {
+            return it.neededToFarm > 0 || it.logged > 0 || it.stock > 0 || Boolean(prog.checkedConversions[it.part.id]);
+          }
+          return it.remainingToHunt > 0;
+        });
+        const availableItems = huntSourceItems.filter((it) => it.remainingToHunt > 0 || it.part.tier === 3);
+        const availableHuntCount = stats.items.filter((it) => it.remainingToHunt > 0).length;
         if (huntTierFilter !== 'all' && !availableItems.some((it) => String(it.part.tier) === String(huntTierFilter))) huntTierFilter = 'all';
         if (huntSystemFilter !== 'all' && !availableItems.some((it) => it.part.system === huntSystemFilter)) huntSystemFilter = 'all';
-        const huntSourceItems = stats.items.filter((it) => it.part.tier !== 3 && (showZeroHuntItems || it.remainingToHunt > 0));
         const huntList = huntSourceItems
           .filter((it) => huntTierFilter === 'all' || it.part.tier === Number(huntTierFilter))
           .filter((it) => huntSystemFilter === 'all' || it.part.system === huntSystemFilter)
@@ -2382,6 +2395,7 @@
                   </div>
                   <div class="text-xs text-tg-muted mt-0.5">
                     Добыто <b class="text-white">${it.logged}</b> из <b class="text-white">${it.neededToFarm}</b>
+                    <span class="ml-1 text-sky-300">· на складе ${it.stock}</span>
                   </div>
                 </div>
 
@@ -3433,13 +3447,15 @@
             const nextVal = !Boolean(prog.checkedConversions[partId]);
             prog.checkedConversions[partId] = nextVal;
             if (nextVal) {
-              prog.loggedParts[partId] = Math.max(1, Number(prog.loggedParts[partId] || 0));
-              prog.warehouseStock[partId] = Math.max(1, Number(prog.warehouseStock[partId] || 0));
-              pushHistory(prog, `${part.name} ✓ (куплено)`);
+              // Галочка фиксирует ровно одну покупку, не затирая уже внесённое количество.
+              prog.loggedParts[partId] = Math.min(9999, (Number(prog.loggedParts[partId]) || 0) + 1);
+              prog.warehouseStock[partId] = Math.min(9999, (Number(prog.warehouseStock[partId]) || 0) + 1);
+              pushHistory(prog, `${part.name} ✓ (куплено +1)`);
             } else {
-              prog.loggedParts[partId] = Math.max(0, Number(prog.loggedParts[partId] || 0) - 1);
-              prog.warehouseStock[partId] = Math.max(0, Number(prog.warehouseStock[partId] || 0) - 1);
-              pushHistory(prog, `${part.name} — снята отметка`);
+              // Снятие галочки отменяет только ту одну единицу, которую добавила эта отметка.
+              prog.loggedParts[partId] = Math.max(0, (Number(prog.loggedParts[partId]) || 0) - 1);
+              prog.warehouseStock[partId] = Math.max(0, (Number(prog.warehouseStock[partId]) || 0) - 1);
+              pushHistory(prog, `${part.name} — отменена покупка (−1)`);
             }
             markCarEdited(car.id);
             scheduleSave({ progress: true });
