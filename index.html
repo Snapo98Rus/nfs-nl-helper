@@ -3439,47 +3439,58 @@
       }
 
       function buildNotificationEventSnapshot(car, stats) {
-        const prioritySystems = ['turbo', 'wheels', 'nitro'];
-        const priorityItems = stats.items.filter((item) =>
-          item.part.tier === 3 &&
-          prioritySystems.includes(item.part.system) &&
-          (item.neededToFarm > 0 || item.fixedRemaining > 0)
-        ).sort((a, b) => prioritySystems.indexOf(a.part.system) - prioritySystems.indexOf(b.part.system));
-        const priorityIds = new Set(priorityItems.map((item) => item.part.id));
-        const otherItems = stats.items
-          .filter((item) => !priorityIds.has(item.part.id) && item.remainingToHunt > 0)
-          .sort((a, b) => b.remainingToHunt - a.remainingToHunt || a.part.name.localeCompare(b.part.name, 'ru'))
-          .slice(0, 3);
+        const systemOrder = SYSTEMS.map((system) => system.key);
+        const systemName = (key) => SYSTEMS_BY_KEY[key]?.name || key;
 
+        const conversionItems = stats.items
+          .filter((item) => item.part.tier === 3 && item.remainingToHunt > 0)
+          .sort((a, b) => systemOrder.indexOf(a.part.system) - systemOrder.indexOf(b.part.system));
+
+        function getTopThreeQuantityLevels(tier) {
+          const items = stats.items.filter((item) =>
+            item.part.tier === tier && item.remainingToHunt > 0
+          );
+          const topLevels = Array.from(new Set(items.map((item) => item.remainingToHunt)))
+            .sort((a, b) => b - a)
+            .slice(0, 3);
+          return items
+            .filter((item) => topLevels.includes(item.remainingToHunt))
+            .sort((a, b) =>
+              b.remainingToHunt - a.remainingToHunt ||
+              systemOrder.indexOf(a.part.system) - systemOrder.indexOf(b.part.system)
+            );
+        }
+
+        function formatTierLine(label, items) {
+          if (!items.length) return `${label}: нет`;
+          const groups = [];
+          items.forEach((item) => {
+            const quantity = item.remainingToHunt;
+            let group = groups.find((entry) => entry.quantity === quantity);
+            if (!group) {
+              group = { quantity, systems: [] };
+              groups.push(group);
+            }
+            group.systems.push(systemName(item.part.system));
+          });
+          return `${label}: ` + groups
+            .map((group) => `${group.systems.join(', ')} — ${group.quantity}`)
+            .join('; ') + ' шт.';
+        }
+
+        const segmentItems = getTopThreeQuantityLevels(1);
+        const componentItems = getTopThreeQuantityLevels(2);
         const lines = [
           `🚗 ${car.name}`,
-          'Сводка по активному событию',
-          `Прогресс по цели фарма: ${stats.progressPercent}%`,
-          '',
-          'Переделочники в приоритете:'
+          `Переделочники: ${conversionItems.length
+            ? conversionItems.map((item) => systemName(item.part.system)).join(', ')
+            : 'нет'}`,
+          formatTierLine('Сегм.', segmentItems),
+          formatTierLine('Комп.', componentItems)
         ];
-        if (priorityItems.length) {
-          priorityItems.forEach((item) => {
-            lines.push(`• ${item.part.name}: цель ${item.neededToFarm}, отмечено ${item.logged}, склад ${item.stock}`);
-            if (item.fixedRemaining > 0) lines.push(`  Фикс для сверки ещё не отмечен: ${item.fixedRemaining}`);
-          });
-        } else {
-          lines.push('• Турбо, колёса и нитро: дефицита по текущей цели нет.');
-        }
-
-        lines.push('', 'Топ-3 остальных материалов:');
-        if (otherItems.length) {
-          otherItems.forEach((item) => {
-            lines.push(`• ${item.part.name}: осталось по цели ${item.remainingToHunt}, склад ${item.stock}`);
-            if (item.fixedRemaining > 0) lines.push(`  Фикс для сверки ещё не отмечен: ${item.fixedRemaining}`);
-          });
-        } else {
-          lines.push('• Других материалов с незакрытой целью нет.');
-        }
-        lines.push('', 'Фиксированные награды показываются отдельно для сверки и не уменьшают цель фарма.');
 
         return {
-          version: 1,
+          version: 2,
           message: lines.join('\n').slice(0, 3500),
           progressPercent: stats.progressPercent,
           materials: stats.items.map((item) => ({
