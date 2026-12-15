@@ -56,6 +56,128 @@ async function registerPrivateChat(user: Record<string, unknown>, chatId: string
   }
 }
 
+
+async function serviceRest(path: string, method = "GET", body?: unknown) {
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!supabaseUrl || !serviceKey) throw new Error("Supabase server credentials are not configured");
+  const response = await fetch(`${supabaseUrl}/rest/v1/${path}`, {
+    method,
+    headers: {
+      apikey: serviceKey,
+      authorization: `Bearer ${serviceKey}`,
+      "content-type": "application/json",
+      prefer: "return=representation",
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const raw = await response.text();
+  let data: unknown = null;
+  if (raw) {
+    try { data = JSON.parse(raw); } catch { data = raw; }
+  }
+  if (!response.ok) {
+    const message = typeof data === "object" && data !== null && "message" in data
+      ? String((data as { message: unknown }).message)
+      : `database_http_${response.status}`;
+    throw new Error(message);
+  }
+  return data;
+}
+
+async function getBotTicketState(telegramUserId: string) {
+  const rows = await serviceRest(
+    `telegram_ticket_state?select=current_tickets,max_tickets,next_ticket_at,last_accelerated_at&telegram_user_id=eq.${encodeURIComponent(telegramUserId)}&limit=1`,
+  );
+  return Array.isArray(rows) && rows.length ? rows[0] as Record<string, unknown> : null;
+}
+
+async function getBotTimezone(telegramUserId: string): Promise<string> {
+  const rows = await serviceRest(
+    `telegram_notification_settings?select=timezone&telegram_user_id=eq.${encodeURIComponent(telegramUserId)}&limit=1`,
+  );
+  const timezone = Array.isArray(rows) && rows.length ? rows[0]?.timezone : null;
+  return typeof timezone === "string" ? timezone : "UTC";
+}
+
+function formatTicketState(state: Record<string, unknown>, timezone: string): string {
+  const current = Number(state.current_tickets);
+  const maximum = Number(state.max_tickets);
+  const lines = [`Билеты: ${current}/${maximum}`];
+  if (current >= maximum) {
+    lines.push("Запас полный — восстановление остановлено.");
+  } else if (typeof state.next_ticket_at === "string") {
+    const next = new Date(state.next_ticket_at);
+    if (Number.isNaN(next.getTime())) {
+      lines.push("Время следующего восстановления не распознано. Синхронизируй билеты в приложении.");
+    } else {
+      const formatted = new Intl.DateTimeFormat("ru-RU", {
+        timeZone: timezone,
+        dateStyle: "short",
+        timeStyle: "short",
+      }).format(next);
+      lines.push(`Следующий билет: ${formatted} (${timezone}).`);
+    }
+  } else {
+    lines.push("Таймер восстановления не задан. Синхронизируй билеты в приложении.");
+  }
+  return lines.join("\n");
+}
+
+async function handleTicketCommand(
+  command: string,
+  telegramUserId: string,
+  chatId: string,
+  updateId: number,
+) {
+  if (command === "/tickets") {
+    const state = await getBotTicketState(telegramUserId);
+    if (!state) {
+      await telegramCall("sendMessage", {
+        chat_id: chatId,
+        text: "Сначала открой приложение, укажи текущее количество и максимум билетов. После синхронизации я смогу показывать таймер.",
+      });
+      return;
+    }
+    const timezone = await getBotTimezone(telegramUserId);
+    await telegramCall("sendMessage", { chat_id: chatId, text: formatTicketState(state, timezone) });
+    return;
+  }
+
+  const rpcName = command === "/spent"
+    ? "notification_spend_ticket_once"
+    : "notification_accelerate_ticket_once";
+  try {
+    const result = await serviceRest(`rpc/${rpcName}`, "POST", {
+      p_telegram_user_id: telegramUserId,
+      p_source: "bot",
+      p_telegram_update_id: updateId,
+    }) as Record<string, unknown>;
+    const timezone = await getBotTimezone(telegramUserId);
+    const heading = command === "/spent"
+      ? "Билет отмечен как потраченный."
+      : "Ускорение подтверждено: оставшееся время сокращено на 25%.";
+    await telegramCall("sendMessage", {
+      chat_id: chatId,
+      text: `${heading}\n${formatTicketState(result, timezone)}`,
+    });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "";
+    const messages: Record<string, string> = {
+      ticket_state_not_initialized: "Сначала синхронизируй количество билетов в приложении.",
+      ticket_maximum_not_initialized: "Сначала укажи максимум билетов в приложении.",
+      no_tickets_available: "Нельзя списать билет: сейчас доступных билетов нет.",
+      ticket_recovery_not_running: "Запас уже полный — ускорять нечего.",
+      ticket_timer_not_initialized: "Таймер ещё не запущен. Сначала потрать билет или синхронизируй состояние.",
+      ticket_due_already: "Время восстановления уже наступило. Обнови состояние билетов в приложении.",
+    };
+    await telegramCall("sendMessage", {
+      chat_id: chatId,
+      text: messages[reason] || "Не удалось обновить билеты. Попробуй ещё раз или синхронизируй их в приложении.",
+    });
+  }
+}
+
 Deno.serve(async (req: Request) => {
   const url = new URL(req.url);
 
@@ -112,7 +234,7 @@ Deno.serve(async (req: Request) => {
       await registerPrivateChat(message.from, String(message.chat.id));
       await telegramCall("sendMessage", {
         chat_id: String(message.chat.id),
-        text: "Готово! Бот подключён. Теперь приложение сможет отправлять тебе уведомления.\n\nНастройки уведомлений появятся в приложении на следующем этапе.",
+        text: "Готово! Бот подключён. Теперь приложение сможет отправлять тебе уведомления.\n\nКоманды: /tickets — состояние билетов; /spent — отметить потраченный билет; /accelerate — ускорить ближайшее восстановление на 25%. Сначала синхронизируй билеты в приложении.",
       });
       return json({ ok: true, handled: "start" });
     }
@@ -120,9 +242,19 @@ Deno.serve(async (req: Request) => {
     if (command === "/help") {
       await telegramCall("sendMessage", {
         chat_id: String(message.chat.id),
-        text: "Этот бот отправляет уведомления помощника NFS No Limits. Для подключения отправь /start. Настройки уведомлений будут доступны в приложении.",
+        text: "Команды помощника NFS No Limits:\n/start — подключить бота\n/tickets — состояние билетов\n/spent — отметить потраченный билет\n/accelerate — ускорить ближайшее восстановление на 25%.\n\nПервичную синхронизацию количества билетов выполни в приложении.",
       });
       return json({ ok: true, handled: "help" });
+    }
+
+
+    if (["/tickets", "/spent", "/accelerate"].includes(command)) {
+      const updateId = Number(update?.update_id);
+      if (!Number.isSafeInteger(updateId) || updateId < 0) {
+        return json({ ok: false, error: "Invalid Telegram update id" }, 400);
+      }
+      await handleTicketCommand(command, String(message.from.id), String(message.chat.id), updateId);
+      return json({ ok: true, handled: command.slice(1) });
     }
 
     return json({ ok: true, ignored: true });
