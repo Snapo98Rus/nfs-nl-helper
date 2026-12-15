@@ -91,7 +91,7 @@ begin
     left join public.telegram_notification_settings s using(telegram_user_id)
     where d.scheduled_at<=now() and (
       (d.status in('queued','failed') and d.next_attempt_at<=now())
-      or (d.status='sending' and d.updated_at<=now()-interval '10 minutes' and d.next_attempt_at<=now())
+      or (d.status='sending' and d.updated_at<=now()-interval '10 minutes')
     )
     order by d.scheduled_at,d.created_at
     limit 50 for update of d skip locked
