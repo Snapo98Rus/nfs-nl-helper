@@ -308,6 +308,22 @@ Deno.serve(async (req: Request) => {
         { telegram_user_id: telegramUser.id, ...patch },
         "resolution=merge-duplicates,return=representation",
       );
+      if (patch.ticket_notifications_enabled === false) {
+        await dbRequest(
+          `telegram_notification_deliveries?telegram_user_id=eq.${encodeURIComponent(telegramUser.id)}&category=in.(ticket_cycle_started,ticket_restored_warning,ticket_full_warning)&status=in.(queued,failed)`,
+          "DELETE",
+          undefined,
+          "return=minimal",
+        );
+      }
+      if (patch.store_notifications_enabled === false) {
+        await dbRequest(
+          `telegram_notification_deliveries?telegram_user_id=eq.${encodeURIComponent(telegramUser.id)}&category=eq.store_update&status=in.(queued,failed)`,
+          "DELETE",
+          undefined,
+          "return=minimal",
+        );
+      }
       return json({ ok: true, settings: Array.isArray(rows) ? rows[0] : rows });
     }
 
