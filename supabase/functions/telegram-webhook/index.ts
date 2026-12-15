@@ -26,6 +26,7 @@ async function registerPrivateChat(user: Record<string, unknown>, chatId: string
     throw new Error("Supabase server credentials are not configured");
   }
 
+  const now = new Date().toISOString();
   const response = await fetch(
     `${supabaseUrl}/rest/v1/telegram_notification_users?on_conflict=telegram_user_id`,
     {
@@ -42,8 +43,8 @@ async function registerPrivateChat(user: Record<string, unknown>, chatId: string
         username: typeof user.username === "string" ? user.username : null,
         first_name: typeof user.first_name === "string" ? user.first_name : null,
         last_name: typeof user.last_name === "string" ? user.last_name : null,
-        bot_started_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
+        bot_started_at: now,
+        updated_at: now,
       }),
     },
   );
@@ -56,14 +57,42 @@ async function registerPrivateChat(user: Record<string, unknown>, chatId: string
 }
 
 Deno.serve(async (req: Request) => {
+  const url = new URL(req.url);
+
   if (req.method === "GET") {
     return json({ ok: true, service: "telegram-webhook", webhook_ready: true });
   }
   if (req.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
 
   const expectedSecret = Deno.env.get("TELEGRAM_WEBHOOK_SECRET");
-  const receivedSecret = req.headers.get("x-telegram-bot-api-secret-token");
-  if (!expectedSecret || !receivedSecret || receivedSecret !== expectedSecret) {
+  if (!expectedSecret || expectedSecret.length < 32 || !/^[A-Za-z0-9_-]+$/.test(expectedSecret)) {
+    return json({ ok: false, error: "TELEGRAM_WEBHOOK_SECRET is not configured correctly" }, 503);
+  }
+
+  // One-time setup route: it is protected by the same high-entropy secret
+  // that Telegram will send in X-Telegram-Bot-Api-Secret-Token on each update.
+  if (url.pathname.endsWith("/setup")) {
+    if (req.headers.get("x-webhook-setup-secret") !== expectedSecret) {
+      return json({ ok: false, error: "Unauthorized" }, 401);
+    }
+    try {
+      const supabaseUrl = Deno.env.get("SUPABASE_URL");
+      if (!supabaseUrl) throw new Error("SUPABASE_URL is not configured");
+      const webhookUrl = `${supabaseUrl}/functions/v1/telegram-webhook`;
+      const result = await telegramCall("setWebhook", {
+        url: webhookUrl,
+        secret_token: expectedSecret,
+        allowed_updates: ["message"],
+        drop_pending_updates: false,
+      });
+      return json({ ok: true, webhook_url: webhookUrl, telegram_result: result.result });
+    } catch (error) {
+      console.error("Webhook setup failed", error instanceof Error ? error.message : "unknown error");
+      return json({ ok: false, error: "Telegram webhook setup failed" }, 502);
+    }
+  }
+
+  if (req.headers.get("x-telegram-bot-api-secret-token") !== expectedSecret) {
     return json({ ok: false, error: "Unauthorized" }, 401);
   }
 
@@ -72,7 +101,6 @@ Deno.serve(async (req: Request) => {
     const message = update?.message;
     if (!message || !message.from || !message.chat) return json({ ok: true, ignored: true });
 
-    // Only private chats are valid for linking a player's personal notification channel.
     if (message.chat.type !== "private" || String(message.from.id) !== String(message.chat.id)) {
       return json({ ok: true, ignored: true });
     }
