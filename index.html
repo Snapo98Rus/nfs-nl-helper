@@ -3261,7 +3261,7 @@
         const prevCount = Boolean(prog.completedDays[day])
           ? dayEvents.length
           : Number(prog.completedSubEvents[day] || 0);
-        const syncHuntInventory = options.syncHuntInventory !== false;
+        const syncHuntInventory = options.syncHuntInventory === true;
 
         prog.completedSubEvents[day] = clamped;
         prog.completedDays[day] = clamped >= dayEvents.length && dayEvents.length > 0;
