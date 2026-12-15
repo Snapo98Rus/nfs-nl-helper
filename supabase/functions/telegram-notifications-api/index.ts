@@ -311,6 +311,45 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, settings: Array.isArray(rows) ? rows[0] : rows });
     }
 
+
+    if (path === "events-snapshot" && req.method === "POST") {
+      const body = await readJsonBody(req);
+      const carId = body.car_id;
+      const eventId = body.event_id;
+      const carName = body.car_name;
+      const eventName = body.event_name;
+      const isActive = body.is_active;
+      const snapshot = body.snapshot;
+      if (typeof carId !== "string" || !carId.trim() || carId.length > 160 ||
+          typeof eventId !== "string" || !eventId.trim() || eventId.length > 160 ||
+          typeof carName !== "string" || !carName.trim() || carName.length > 160 ||
+          typeof eventName !== "string" || !eventName.trim() || eventName.length > 160 ||
+          typeof isActive !== "boolean" || !snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+        return json({ ok: false, error: "invalid_event_snapshot" }, 400);
+      }
+      const message = (snapshot as Record<string, unknown>).message;
+      if (isActive && (typeof message !== "string" || !message.trim() || message.length > 3500)) {
+        return json({ ok: false, error: "invalid_event_snapshot_message" }, 400);
+      }
+      const rows = await dbRequest(
+        "telegram_notification_event_snapshots?on_conflict=telegram_user_id,car_id,event_id",
+        "POST",
+        {
+          telegram_user_id: telegramUser.id,
+          car_id: carId,
+          event_id: eventId,
+          car_name: carName,
+          event_name: eventName,
+          snapshot,
+          is_active: isActive,
+          calculated_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+        "resolution=merge-duplicates,return=representation",
+      );
+      return json({ ok: true, snapshot: Array.isArray(rows) ? rows[0] : rows });
+    }
+
     if (path === "tickets" && req.method === "GET") {
       return json({ ok: true, tickets: await getTicketState(telegramUser.id) });
     }
@@ -371,7 +410,7 @@ Deno.serve(async (req: Request) => {
       "invalid_settings_payload", "unknown_settings_field", "invalid_timezone",
       "invalid_boolean_setting", "invalid_warning_minutes", "invalid_time_window",
       "ticket_dnd_window_required", "store_window_required", "request_body_too_large",
-      "invalid_json", "invalid_json_object", "ticket_state_not_initialized",
+      "invalid_json", "invalid_json_object", "invalid_event_snapshot", "invalid_event_snapshot_message", "ticket_state_not_initialized",
       "no_tickets_available", "ticket_maximum_not_initialized", "ticket_recovery_not_running",
       "ticket_timer_not_initialized", "ticket_due_already", "invalid_ticket_counts",
       "invalid_minutes_until_next", "empty_body_expected",
