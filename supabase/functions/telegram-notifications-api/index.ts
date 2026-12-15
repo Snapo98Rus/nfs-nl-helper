@@ -336,6 +336,7 @@ Deno.serve(async (req: Request) => {
       if (Object.keys(body).length) return json({ ok: false, error: "empty_body_expected" }, 400);
       const tickets = await callRpc("notification_spend_ticket", {
         p_telegram_user_id: telegramUser.id,
+        p_source: "app",
       });
       return json({ ok: true, tickets });
     }
@@ -345,6 +346,7 @@ Deno.serve(async (req: Request) => {
       if (Object.keys(body).length) return json({ ok: false, error: "empty_body_expected" }, 400);
       const tickets = await callRpc("notification_accelerate_ticket", {
         p_telegram_user_id: telegramUser.id,
+        p_source: "app",
       });
       return json({ ok: true, tickets, acceleration: "remaining_time_reduced_by_25_percent" });
     }
