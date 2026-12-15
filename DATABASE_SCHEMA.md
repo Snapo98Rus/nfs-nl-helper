@@ -353,7 +353,7 @@ Edge Function `telegram-webhook` (ACTIVE, версия 5) обрабатывае
 активную задачу `telegram-notifications-worker` на каждую минуту.
 Последующие миграции: `20261215124156_queue_ticket_cycle_start_and_cancel_stale_warnings.sql`,
 `20261215124344_harden_notification_delivery_and_zero_minute_warnings.sql`,
-`20261215124359_preserve_due_ticket_warnings_on_recovery.sql` и
+`20261215124359_preserve_due_ticket_warnings_on_recovery.sql`,
 `20261215124438_respect_delivery_retry_after_when_reclaiming.sql`.
 
 Значение секрета не хранится в исходниках и не передаётся клиенту.
@@ -364,7 +364,8 @@ Edge Function сверяет заголовок через серверную RP
 
 ### Edge Function `telegram-notifications-worker`
 
-Статус: ACTIVE, версия 1, `verify_jwt=false`. Вызов защищён отдельным
+Статус: ACTIVE, версия 1, `verify_jwt=false`. API уведомлений сейчас ACTIVE,
+версия 7. Вызов worker защищён отдельным
 случайным секретом из Vault.
 
 Каждый запуск:
