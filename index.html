@@ -3046,30 +3046,6 @@
       // =========================================================================
       // 9. ВКЛАДКА 3: ГАЙД / ПОДЕЛИТЬСЯ + ИСТОРИЯ ИЗМЕНЕНИЙ
       // =========================================================================
-      function renderCashLeaderboard(car) {
-        const allDays = getCarDailySubEvents(car);
-        const events = Object.values(allDays).flat();
-        const ranked = events.map((event) => ({
-          event,
-          stats: eventCashCache[event.eventId] && eventCashCache[event.eventId].community
-        })).filter((item) => item.stats && Number(item.stats.attempt_count) > 0)
-          .sort((a, b) => Number(b.stats.average_player_amount || 0) - Number(a.stats.average_player_amount || 0))
-          .slice(0, 5);
-        if (!ranked.length) {
-          return '<section class="bg-tg-bg/60 border border-tg-border rounded-xl p-2.5"><div class="text-[11px] font-bold text-white">Рейтинг заработка</div><div class="text-[10px] text-tg-muted mt-1">Появится после первых записей игроков.</div></section>';
-        }
-        const fmt = (value) => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(Number(value) || 0);
-        return '<section class="bg-tg-bg/60 border border-tg-border rounded-xl p-2.5 space-y-1.5"><div class="text-[11px] font-bold text-white">Самые прибыльные гонки · среднее на игрока</div>' +
-          ranked.map((item, index) => {
-            const dayEntry = Object.entries(allDays).find(([, list]) => list.some((event) => event.eventId === item.event.eventId));
-            const day = dayEntry ? dayEntry[0] : '?';
-            return '<div class="flex items-center justify-between gap-2 text-[10px]"><span class="text-tg-muted min-w-0 truncate">' +
-              (index + 1) + '. День ' + escapeHtml(day) + ' · Событие ' + Number(item.event.num || 0) +
-              '</span><span class="text-emerald-300 font-bold shrink-0">' + fmt(item.stats.average_player_amount) +
-              ' <span class="text-slate-500 font-normal">(' + Number(item.stats.player_count || 0) + ' игр.)</span></span></div>';
-          }).join('') + '</section>';
-      }
-
       function renderEventCashPanel(ev) {
         const eventId = String(ev.eventId || '');
         const data = eventCashCache[eventId] || { community: null, attempts: [] };
@@ -3220,8 +3196,6 @@
               </div>
             </div>
 
-            ${renderCashLeaderboard(car)}
-
             <div class="space-y-1.5 pt-0.5">
               ${dayEvents.map((ev, idx) => {
                 const evNum = idx + 1;
@@ -3233,17 +3207,16 @@
                       <button
                         type="button"
                         data-subevent-num="${evNum}"
-                        class="subevent-check-btn touch-btn flex items-center gap-2.5 text-left flex-1 min-w-0"
-                      >
-                        <span class="w-5 h-5 rounded-md flex items-center justify-center text-xs font-extrabold shrink-0 ${
+                        aria-label="Отметить выполнение события ${evNum}"
+                        class="subevent-check-btn touch-btn w-5 h-5 rounded-md flex items-center justify-center text-xs font-extrabold shrink-0 ${
                           isDone
                             ? 'bg-emerald-400 text-slate-950'
                             : 'border border-slate-500 text-transparent'
-                        }">✓</span>
-                        <span class="text-xs font-bold ${isDone ? 'text-emerald-200' : 'text-white'} truncate">
-                          Событие ${evNum} — <span class="${part ? 'text-sky-300' : 'text-tg-muted font-normal'}">${part ? escapeHtml(part.name) : 'деталь не указана'}</span>
-                        </span>
-                      </button>
+                        }"
+                      >✓</button>
+                      <span class="text-xs font-bold ${isDone ? 'text-emerald-200' : 'text-white'} truncate min-w-0">
+                        Событие ${evNum} — <span class="${part ? 'text-sky-300' : 'text-tg-muted font-normal'}">${part ? escapeHtml(part.name) : 'деталь не указана'}</span>
+                      </span>
                       <select
                         data-subevent-select="${evNum}"
                         aria-label="Деталь для события ${evNum}"
