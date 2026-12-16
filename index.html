@@ -2356,15 +2356,11 @@
         );
         const checkedConvCount = conversionItems.filter((it) => Boolean(prog.checkedConversions[it.part.id])).length;
 
-        // Переделочники участвуют в общем списке приоритетов и фильтрах.
-        // Для них сохраняем отображение, пока есть цель, остаток на складе или отметка покупки.
-        const huntSourceItems = stats.items.filter((it) => {
-          if (showZeroHuntItems) return true;
-          if (it.part.tier === 3) {
-            return it.neededToFarm > 0 || it.logged > 0 || it.stock > 0 || Boolean(prog.checkedConversions[it.part.id]);
-          }
-          return it.remainingToHunt > 0;
-        });
+        // По умолчанию в приоритетах показываем только материалы с положительным остатком.
+        // Переделочники подчиняются тому же правилу; нулевые доступны по кнопке «Показать нулевые остатки».
+        const huntSourceItems = stats.items.filter((it) =>
+          showZeroHuntItems || it.remainingToHunt > 0
+        );
         const availableItems = huntSourceItems.filter((it) => it.remainingToHunt > 0 || it.part.tier === 3);
         const availableHuntCount = stats.items.filter((it) => it.remainingToHunt > 0).length;
         if (huntTierFilter !== 'all' && !availableItems.some((it) => String(it.part.tier) === String(huntTierFilter))) huntTierFilter = 'all';
