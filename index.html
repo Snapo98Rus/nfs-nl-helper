@@ -4068,9 +4068,9 @@
             if (!eventNow || eventNow.day !== currentEvent.day || eventNow.eventIndex !== currentEvent.eventIndex) return;
             const partId = eventNow.event && eventNow.event.partId;
             if (!PARTS_BY_ID[partId]) { showToast('Сначала укажите материал награды'); return; }
+            // applyCompletedEventsUpTo уже начисляет награду текущего события на склад калькулятора.
+            // Не добавляем материал повторно здесь: иначе одно событие даёт +2 вместо +1.
             applyCompletedEventsUpTo(car, prog, eventNow.day, eventNow.eventIndex + 1, { syncHuntInventory: false });
-            prog.calculatorWarehouse = clonePartMap(prog.calculatorWarehouse, 0);
-            prog.calculatorWarehouse[partId] = (Number(prog.calculatorWarehouse[partId]) || 0) + 1;
             pushHistory(prog, `Текущее событие: День ${eventNow.day}, Событие ${eventNow.eventNumber} — ${PARTS_BY_ID[partId].name} (+1 на склад калькулятора)`);
             markCarEdited(car.id);
             scheduleSave({ progress: true });
