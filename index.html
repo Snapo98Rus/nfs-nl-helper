@@ -2555,7 +2555,10 @@
                   `).join('')}
                 </div>
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <button type="button" id="copyBaseHuntGoalsBtn" class="touch-btn px-3 py-1.5 rounded-lg bg-sky-500/15 border border-sky-400/30 text-xs font-bold text-sky-200">Скопировать из базы</button>
+                  <div class="flex flex-wrap gap-2">
+                    <button type="button" id="copyBaseHuntGoalsBtn" class="touch-btn px-3 py-1.5 rounded-lg bg-sky-500/15 border border-sky-400/30 text-xs font-bold text-sky-200">Скопировать из базы</button>
+                    <button type="button" id="fillCurrentLootGoalsBtn" class="touch-btn px-3 py-1.5 rounded-lg bg-violet-500/15 border border-violet-400/30 text-xs font-bold text-violet-200">Заполнить текущей добычей</button>
+                  </div>
                   <div class="flex justify-end gap-2">
                     <button type="button" id="cancelHuntGoalsBtn" class="touch-btn px-3 py-1.5 rounded-lg bg-tg-card border border-tg-border text-xs font-bold text-tg-muted">Отмена</button>
                     <button type="button" id="saveHuntGoalsBtn" class="touch-btn px-3 py-1.5 rounded-lg bg-tg-accent text-slate-950 text-xs font-extrabold">Сохранить цели</button>
@@ -3861,19 +3864,49 @@
         const copyBaseGoalsBtn = document.getElementById('copyBaseHuntGoalsBtn');
         if (copyBaseGoalsBtn) copyBaseGoalsBtn.addEventListener('click', () => {
           const starKey = String(prog.targetStars || 4);
-          const baseGoals = car._templateData && car._templateData.requirementsByStars
-            ? car._templateData.requirementsByStars[starKey]
-            : null;
+          const templateRequirements = car._templateData && car._templateData.requirementsByStars;
+          let baseGoals = templateRequirements && templateRequirements[starKey];
+          const effectiveGoals = car.requirementsByStars && car.requirementsByStars[starKey];
+          const hasPositiveGoal = (source) => PARTS_CATALOG.some((part) => Number(source && source[part.id]) > 0);
+          const localForStar = car.localRequirementsByStars && car.localRequirementsByStars[starKey];
+          // Если локальный снимок шаблона старый/пустой, а эффективные цели не переопределялись,
+          // используем актуальные цели автомобиля, пришедшие из шаблона при синхронизации.
+          if (baseGoals && typeof baseGoals === 'object' &&
+              !hasPositiveGoal(baseGoals) && hasPositiveGoal(effectiveGoals) &&
+              (!localForStar || Object.keys(localForStar).length === 0)) {
+            baseGoals = effectiveGoals;
+          }
           if (!baseGoals || typeof baseGoals !== 'object') {
             showToast('В базе нет целей для этой звёздности');
             return;
           }
           const normalizedBaseGoals = clonePartMap(baseGoals, 0);
+          let filledCount = 0;
           document.querySelectorAll('[data-hunt-goal]').forEach((input) => {
             const partId = input.getAttribute('data-hunt-goal');
-            if (PARTS_BY_ID[partId]) input.value = String(normalizedBaseGoals[partId]);
+            if (PARTS_BY_ID[partId]) {
+              const value = String(normalizedBaseGoals[partId]);
+              input.value = value;
+              input.setAttribute('value', value);
+              if (Number(value) > 0) filledCount++;
+            }
           });
-          showToast('Базовые цели загружены в редактор. Нажмите «Сохранить цели»');
+          showToast(`Базовые цели загружены: ${filledCount} ненулевых значений. Нажмите «Сохранить цели»`);
+        });
+
+        const fillCurrentLootGoalsBtn = document.getElementById('fillCurrentLootGoalsBtn');
+        if (fillCurrentLootGoalsBtn) fillCurrentLootGoalsBtn.addEventListener('click', () => {
+          // Источник — склад добычи. calculatorWarehouse относится к апгрейдам и здесь не используется.
+          const currentLoot = clonePartMap(prog.warehouseStock, 0);
+          document.querySelectorAll('[data-hunt-goal]').forEach((input) => {
+            const partId = input.getAttribute('data-hunt-goal');
+            if (PARTS_BY_ID[partId]) {
+              const value = String(currentLoot[partId]);
+              input.value = value;
+              input.setAttribute('value', value);
+            }
+          });
+          showToast('Текущая добыча загружена в редактор. Нажмите «Сохранить цели»');
         });
         const cancelGoalsBtn = document.getElementById('cancelHuntGoalsBtn');
         if (cancelGoalsBtn) cancelGoalsBtn.addEventListener('click', () => { huntGoalEditorOpen = false; renderView(); });
