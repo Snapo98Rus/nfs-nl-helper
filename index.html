@@ -2554,9 +2554,12 @@
                     </label>
                   `).join('')}
                 </div>
-                <div class="flex justify-end gap-2">
-                  <button type="button" id="cancelHuntGoalsBtn" class="touch-btn px-3 py-1.5 rounded-lg bg-tg-card border border-tg-border text-xs font-bold text-tg-muted">Отмена</button>
-                  <button type="button" id="saveHuntGoalsBtn" class="touch-btn px-3 py-1.5 rounded-lg bg-tg-accent text-slate-950 text-xs font-extrabold">Сохранить цели</button>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <button type="button" id="copyBaseHuntGoalsBtn" class="touch-btn px-3 py-1.5 rounded-lg bg-sky-500/15 border border-sky-400/30 text-xs font-bold text-sky-200">Скопировать из базы</button>
+                  <div class="flex justify-end gap-2">
+                    <button type="button" id="cancelHuntGoalsBtn" class="touch-btn px-3 py-1.5 rounded-lg bg-tg-card border border-tg-border text-xs font-bold text-tg-muted">Отмена</button>
+                    <button type="button" id="saveHuntGoalsBtn" class="touch-btn px-3 py-1.5 rounded-lg bg-tg-accent text-slate-950 text-xs font-extrabold">Сохранить цели</button>
+                  </div>
                 </div>
               </div>
             ` : ''}
@@ -3855,6 +3858,23 @@
         });
         const toggleGoalEditorBtn = document.getElementById('toggleHuntGoalEditorBtn');
         if (toggleGoalEditorBtn) toggleGoalEditorBtn.addEventListener('click', () => { huntGoalEditorOpen = !huntGoalEditorOpen; renderView(); });
+        const copyBaseGoalsBtn = document.getElementById('copyBaseHuntGoalsBtn');
+        if (copyBaseGoalsBtn) copyBaseGoalsBtn.addEventListener('click', () => {
+          const starKey = String(prog.targetStars || 4);
+          const baseGoals = car._templateData && car._templateData.requirementsByStars
+            ? car._templateData.requirementsByStars[starKey]
+            : null;
+          if (!baseGoals || typeof baseGoals !== 'object') {
+            showToast('В базе нет целей для этой звёздности');
+            return;
+          }
+          const normalizedBaseGoals = clonePartMap(baseGoals, 0);
+          document.querySelectorAll('[data-hunt-goal]').forEach((input) => {
+            const partId = input.getAttribute('data-hunt-goal');
+            if (PARTS_BY_ID[partId]) input.value = String(normalizedBaseGoals[partId]);
+          });
+          showToast('Базовые цели загружены в редактор. Нажмите «Сохранить цели»');
+        });
         const cancelGoalsBtn = document.getElementById('cancelHuntGoalsBtn');
         if (cancelGoalsBtn) cancelGoalsBtn.addEventListener('click', () => { huntGoalEditorOpen = false; renderView(); });
         const saveGoalsBtn = document.getElementById('saveHuntGoalsBtn');
