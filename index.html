@@ -3599,13 +3599,13 @@
           <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-3">
             <div><h1 class="text-base font-extrabold text-white">Уведомления Telegram</h1><p class="text-[11px] text-tg-muted">Бот подключён. Настройки сохраняются на сервере и действуют, даже когда WebApp закрыт.</p></div>
             <section class="rounded-xl border border-sky-400/25 bg-tg-bg p-3 space-y-2">
-              <div class="flex items-center justify-between gap-2"><b class="text-xs text-white">Событие: \${escapeHtml(currentCar && currentCar.name || 'Машина')}</b><span class="text-[10px] text-tg-muted">\${effectiveDay ? 'День ' + effectiveDay + ' из ' + (tickets.event_days || currentCar.days || 7) : 'Не начато'}</span></div>
-              <label class="block space-y-1"><span class="text-[10px] font-semibold text-tg-muted">Дата и время начала события</span><input id="notificationEventStartedAt" type="datetime-local" value="\${escapeHtml(eventStartedValue)}" class="w-full rounded-lg border border-tg-border bg-tg-card px-2.5 py-2 text-xs text-white" /></label>
+              <div class="flex items-center justify-between gap-2"><b class="text-xs text-white">Событие: ${escapeHtml(currentCar && currentCar.name || 'Машина')}</b><span class="text-[10px] text-tg-muted">${effectiveDay ? 'День ' + effectiveDay + ' из ' + (tickets.event_days || currentCar.days || 7) : 'Не начато'}</span></div>
+              <label class="block space-y-1"><span class="text-[10px] font-semibold text-tg-muted">Дата и время начала события</span><input id="notificationEventStartedAt" type="datetime-local" value="${escapeHtml(eventStartedValue)}" class="w-full rounded-lg border border-tg-border bg-tg-card px-2.5 py-2 text-xs text-white" /></label>
               <p class="text-[10px] text-tg-muted">Настройка действует только для этой машины и твоего аккаунта. День длится 24 часа; у 7-дневного события дни 6 и 7 открываются одновременно.</p>
               <button id="saveNotificationEventStartBtn" type="button" class="w-full rounded-xl border border-sky-400/40 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-200">Сохранить начало события</button>
             </section>
             <div class="rounded-xl border border-tg-border bg-tg-bg p-3 space-y-2">
-              <div class="flex items-center justify-between gap-2"><b class="text-xs text-white">Билеты — \${escapeHtml(currentCar && currentCar.name || 'текущая машина')}</b><span class="text-[10px] text-tg-muted">Восстановление 55 минут</span></div>
+              <div class="flex items-center justify-between gap-2"><b class="text-xs text-white">Билеты — ${escapeHtml(currentCar && currentCar.name || 'текущая машина')}</b><span class="text-[10px] text-tg-muted">Восстановление 55 минут</span></div>
               <div class="flex items-center justify-between"><span class="text-xs text-slate-300">Текущий запас</span><b class="text-sm text-sky-300">${tickets ? currentTickets + ' / ' + maxTickets : 'Не синхронизирован'}</b></div>
               <div class="text-[11px] text-tg-muted">Следующий билет: ${escapeHtml(nextText)}</div>
               <div class="grid grid-cols-2 gap-2">
