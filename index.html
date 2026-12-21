@@ -3624,7 +3624,7 @@
 
             <form id="notificationSettingsForm" class="space-y-3">
               <div class="rounded-xl border border-tg-border bg-tg-bg p-3 space-y-3">
-                <div class="flex items-center justify-between gap-2"><b class="text-xs text-white">Уведомления о билетах</b><input id="ticketNotificationsEnabled" type="checkbox" class="h-4 w-4 accent-sky-400" ${checked(settings.ticket_notifications_enabled)} /></div>
+                <div class="flex items-center justify-between gap-2"><b class="text-xs text-white">Билеты и начало новых дней события</b><input id="ticketNotificationsEnabled" type="checkbox" class="h-4 w-4 accent-sky-400" ${checked(settings.ticket_notifications_enabled)} /></div>
                 <div class="grid grid-cols-2 gap-2">
                   ${numberInput('ticketEachWarningMinutes','Перед каждым билетом (мин.)',settings.ticket_each_warning_minutes,0,180,'Не задано')}
                   ${numberInput('ticketFullWarningMinutes','Перед полным запасом (мин.)',settings.ticket_full_warning_minutes,0,180,'Не задано')}
