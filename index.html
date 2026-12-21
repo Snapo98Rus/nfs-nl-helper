@@ -3619,7 +3619,7 @@
                 <button id="spendNotificationTicketBtn" type="button" ${!tickets || currentTickets <= 0 ? 'disabled' : ''} class="rounded-xl border border-amber-400/40 bg-amber-500/10 px-2 py-2.5 text-xs font-bold text-amber-200 disabled:opacity-40">Потратил билет</button>
                 <button id="accelerateNotificationTicketBtn" type="button" ${!tickets || currentTickets >= maxTickets || !tickets.next_ticket_at ? 'disabled' : ''} class="rounded-xl border border-sky-400/40 bg-sky-500/10 px-2 py-2.5 text-xs font-bold text-sky-200 disabled:opacity-40">Ускорил на 25%</button>
               </div>
-              <p class="text-[10px] text-tg-muted">Эти кнопки отмечают действия, которые ты уже выполнил в игре. Бот также принимает команды /spent, /accelerate и /tickets.</p>
+              <p class="text-[10px] text-tg-muted">Эти кнопки отмечают действия, которые ты уже выполнил в игре. Для раздельного учёта по машинам используй кнопки приложения; старые команды бота пока работают с прежним общим состоянием.</p>
             </div>
 
             <form id="notificationSettingsForm" class="space-y-3">
