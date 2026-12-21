@@ -1854,6 +1854,11 @@
           syncTickets: (payload) => request('tickets-sync', 'POST', payload),
           spendTicket: () => request('tickets-spend', 'POST', {}),
           accelerateTicket: () => request('tickets-accelerate', 'POST', {}),
+          getEventState: (carId) => request('event-state?car_id=' + encodeURIComponent(carId) + '&event_id=' + encodeURIComponent(carId)),
+          saveEventState: (payload) => request('event-state', 'POST', payload),
+          syncEventTickets: (payload) => request('event-tickets-sync', 'POST', payload),
+          spendEventTicket: (carId) => request('event-tickets-spend', 'POST', { car_id: carId, event_id: carId }),
+          accelerateEventTicket: (carId) => request('event-tickets-accelerate', 'POST', { car_id: carId, event_id: carId }),
           saveEventSnapshot: (payload) => request('events-snapshot', 'POST', payload)
         };
       })();
@@ -1888,6 +1893,7 @@
       let guideLastCarId = null;
       let notificationSettingsCache = null;
       let notificationTicketCache = null;
+      let notificationLoadedCarId = null;
       let notificationsLoading = false;
       let notificationsLoaded = false;
       let notificationsLoadError = '';
@@ -3559,6 +3565,11 @@
 
         const settings = notificationSettingsCache || {};
         const tickets = notificationTicketCache;
+        const currentCar = getCurrentCar();
+        const carId = String((currentCar && currentCar.id) || '');
+        const eventStartedValue = tickets && tickets.event_started_at ? new Date(new Date(tickets.event_started_at).getTime() - new Date(tickets.event_started_at).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
+        const eventDay = tickets && tickets.event_started_at ? Math.floor(Math.max(0, Date.now() - new Date(tickets.event_started_at).getTime()) / 86400000) + 1 : 0;
+        const effectiveDay = tickets && Number(tickets.event_days || (currentCar && currentCar.days)) === 7 && eventDay >= 6 ? 7 : eventDay;
         const timezone = String(settings.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
         let nextText = 'Таймер ещё не синхронизирован';
         if (tickets && tickets.current_tickets >= tickets.max_tickets) {
@@ -3587,8 +3598,14 @@
         return `
           <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-3">
             <div><h1 class="text-base font-extrabold text-white">Уведомления Telegram</h1><p class="text-[11px] text-tg-muted">Бот подключён. Настройки сохраняются на сервере и действуют, даже когда WebApp закрыт.</p></div>
+            <section class="rounded-xl border border-sky-400/25 bg-tg-bg p-3 space-y-2">
+              <div class="flex items-center justify-between gap-2"><b class="text-xs text-white">Событие: \${escapeHtml(currentCar && currentCar.name || 'Машина')}</b><span class="text-[10px] text-tg-muted">\${effectiveDay ? 'День ' + effectiveDay + ' из ' + (tickets.event_days || currentCar.days || 7) : 'Не начато'}</span></div>
+              <label class="block space-y-1"><span class="text-[10px] font-semibold text-tg-muted">Дата и время начала события</span><input id="notificationEventStartedAt" type="datetime-local" value="\${escapeHtml(eventStartedValue)}" class="w-full rounded-lg border border-tg-border bg-tg-card px-2.5 py-2 text-xs text-white" /></label>
+              <p class="text-[10px] text-tg-muted">Настройка действует только для этой машины и твоего аккаунта. День длится 24 часа; у 7-дневного события дни 6 и 7 открываются одновременно.</p>
+              <button id="saveNotificationEventStartBtn" type="button" class="w-full rounded-xl border border-sky-400/40 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-200">Сохранить начало события</button>
+            </section>
             <div class="rounded-xl border border-tg-border bg-tg-bg p-3 space-y-2">
-              <div class="flex items-center justify-between gap-2"><b class="text-xs text-white">Билеты</b><span class="text-[10px] text-tg-muted">Восстановление 55 минут</span></div>
+              <div class="flex items-center justify-between gap-2"><b class="text-xs text-white">Билеты — \${escapeHtml(currentCar && currentCar.name || 'текущая машина')}</b><span class="text-[10px] text-tg-muted">Восстановление 55 минут</span></div>
               <div class="flex items-center justify-between"><span class="text-xs text-slate-300">Текущий запас</span><b class="text-sm text-sky-300">${tickets ? currentTickets + ' / ' + maxTickets : 'Не синхронизирован'}</b></div>
               <div class="text-[11px] text-tg-muted">Следующий билет: ${escapeHtml(nextText)}</div>
               <div class="grid grid-cols-2 gap-2">
@@ -3643,12 +3660,15 @@
         notificationsLoadError = '';
         renderView();
         try {
-          const [settingsResult, ticketsResult] = await Promise.all([
+          const currentCar = getCurrentCar();
+          const carId = String((currentCar && currentCar.id) || '');
+          const [settingsResult, eventResult] = await Promise.all([
             TelegramNotifications.getSettings(),
-            TelegramNotifications.getTickets()
+            TelegramNotifications.getEventState(carId)
           ]);
           notificationSettingsCache = settingsResult.settings || {};
-          notificationTicketCache = ticketsResult.tickets || null;
+          notificationTicketCache = eventResult.event || null;
+          notificationLoadedCarId = carId;
           notificationsLoaded = true;
           if (notificationSettingsCache.store_notifications_enabled) scheduleNotificationSnapshotSync();
         } catch (error) {
@@ -3664,6 +3684,26 @@
         if (retry) retry.addEventListener('click', () => {
           notificationsLoaded = false;
           loadNotificationsData();
+        });
+
+        const saveStartBtn = document.getElementById('saveNotificationEventStartBtn');
+        if (saveStartBtn) saveStartBtn.addEventListener('click', async () => {
+          const input = document.getElementById('notificationEventStartedAt');
+          const car = getCurrentCar();
+          if (!car) return;
+          const raw = input && input.value ? input.value : '';
+          const startedAt = raw ? new Date(raw).toISOString() : null;
+          saveStartBtn.disabled = true;
+          try {
+            const result = await TelegramNotifications.saveEventState({ car_id: String(car.id), event_id: String(car.id), event_started_at: startedAt, event_days: Number(car.days) === 5 ? 5 : 7 });
+            notificationTicketCache = result.event || null;
+            notificationLoadedCarId = String(car.id);
+            renderView();
+            showToast(startedAt ? 'Начало события сохранено' : 'Дата начала события очищена');
+          } catch (error) {
+            showToast(error.message || 'Не удалось сохранить дату начала');
+            saveStartBtn.disabled = false;
+          }
         });
 
         const syncBtn = document.getElementById('syncNotificationTicketsBtn');
@@ -3686,7 +3726,7 @@
           }
           syncBtn.disabled = true;
           try {
-            const result = await TelegramNotifications.syncTickets(payload);
+            const result = await TelegramNotifications.syncEventTickets({ ...payload, car_id: carId, event_id: carId });
             notificationTicketCache = result.tickets;
             renderView();
             showToast('Билеты синхронизированы');
@@ -3701,7 +3741,7 @@
           if (!window.confirm('Подтвердить, что ты потратил один билет в игре?')) return;
           spendBtn.disabled = true;
           try {
-            const result = await TelegramNotifications.spendTicket();
+            const result = await TelegramNotifications.spendEventTicket(carId);
             notificationTicketCache = result.tickets;
             renderView();
             showToast('Потраченный билет учтён');
@@ -3716,7 +3756,7 @@
           if (!window.confirm('Подтвердить, что ты ускорил восстановление в игре? Остаток времени уменьшится на 25%.')) return;
           accelerateBtn.disabled = true;
           try {
-            const result = await TelegramNotifications.accelerateTicket();
+            const result = await TelegramNotifications.accelerateEventTicket(carId);
             notificationTicketCache = result.tickets;
             renderView();
             showToast('Ускорение учтено');
@@ -3768,6 +3808,8 @@
         }
         renderHeaderAndNav();
         if (state.activeTab === 'notifications') {
+          const activeCarId = String((getCurrentCar() && getCurrentCar().id) || '');
+          if (notificationsLoaded && notificationLoadedCarId !== activeCarId) { notificationsLoaded = false; notificationTicketCache = null; }
           mainEl.innerHTML = renderNotificationsView();
           bindNotificationsEvents();
           if (!notificationsLoaded && !notificationsLoading && !notificationsLoadError) loadNotificationsData();
