@@ -317,6 +317,15 @@
         return Number(fallback) === 5 ? 5 : 7;
       }
 
+      function normalizeEventDurationDays(rawDays, fallback = 7) {
+        const n = Number(rawDays);
+        if (n === 5 || n === 6 || n === 7) return n;
+        const fallbackDays = Number(fallback);
+        return fallbackDays === 5 || fallbackDays === 6 || fallbackDays === 7
+          ? fallbackDays
+          : 7;
+      }
+
       function emptyPartMap(defaultValue = 0) {
         const res = {};
         for (const p of PARTS_CATALOG) {
@@ -3581,20 +3590,18 @@
         const progressStartedAt = notificationTicketCache && notificationTicketCache.event_started_at
           ? new Date(notificationTicketCache.event_started_at).getTime()
           : NaN;
-        const progressDays = normalizeDaysCount(notificationTicketCache && notificationTicketCache.event_days || (getCurrentCar() && getCurrentCar().days), 7);
+        const progressDays = normalizeEventDurationDays(notificationTicketCache && notificationTicketCache.event_days || (getCurrentCar() && getCurrentCar().days), 7);
         const progressDuration = progressDays * 86400000;
         if (progressFill && Number.isFinite(progressStartedAt)) {
           const updateEventProgress = () => {
             const elapsed = Math.max(0, Date.now() - progressStartedAt);
             const percent = Math.max(0, Math.min(100, Math.floor(elapsed / progressDuration * 100)));
             const remaining = Math.max(0, progressDuration - elapsed);
-            const daysLeft = Math.floor(remaining / 86400000);
-            const hoursLeft = Math.floor((remaining % 86400000) / 3600000);
-            const minutesLeft = Math.floor((remaining % 3600000) / 60000);
+            const fullHoursLeft = Math.floor(remaining / 3600000);
             progressFill.style.width = percent + '%';
             if (progressPercent) progressPercent.textContent = percent + '%';
             if (progressRemaining) progressRemaining.textContent = remaining > 0
-              ? 'Осталось: ' + daysLeft + ' дн. ' + String(hoursLeft).padStart(2, '0') + ' ч. ' + String(minutesLeft).padStart(2, '0') + ' мин.'
+              ? 'Осталось: ' + fullHoursLeft + ' ч.'
               : 'Событие завершено';
             if (progressDay) {
               const day = Math.floor(elapsed / 86400000) + 1;
@@ -3611,7 +3618,7 @@
         const carId = String((currentCar && currentCar.id) || '');
         const eventStartedAtMs = tickets && tickets.event_started_at ? new Date(tickets.event_started_at).getTime() : NaN;
         const eventStartedValue = Number.isFinite(eventStartedAtMs) ? new Date(eventStartedAtMs - new Date(eventStartedAtMs).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
-        const eventDays = normalizeDaysCount(tickets && tickets.event_days || (currentCar && currentCar.days), 7);
+        const eventDays = normalizeEventDurationDays(tickets && tickets.event_days || (currentCar && currentCar.days), 7);
         const eventDurationMs = eventDays * 86400000;
         const eventElapsedMs = Number.isFinite(eventStartedAtMs) ? Math.max(0, Date.now() - eventStartedAtMs) : 0;
         const eventProgressPercent = Number.isFinite(eventStartedAtMs) ? Math.max(0, Math.min(100, Math.floor(eventElapsedMs / eventDurationMs * 100))) : 0;
@@ -3655,7 +3662,7 @@
                   <div class="w-full h-2.5 bg-tg-bg rounded-full overflow-hidden border border-tg-border/60">
                     <div id="notificationEventProgressFill" class="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-300" style="width: ${eventProgressPercent}%"></div>
                   </div>
-                  <div class="flex items-center justify-between gap-2 text-[10px] text-tg-muted"><span id="notificationEventElapsedLabel">Из ${eventDays} дней</span><span id="notificationEventRemaining">Осталось: ${eventRemainingMs > 0 ? Math.ceil(eventRemainingMs / 86400000) + ' дн.' : '0 дн.'}</span></div>
+                  <div class="flex items-center justify-between gap-2 text-[10px] text-tg-muted"><span id="notificationEventElapsedLabel">Из ${eventDays} дней</span><span id="notificationEventRemaining">Осталось: ${eventRemainingMs > 0 ? Math.floor(eventRemainingMs / 3600000) + ' ч.' : '0 ч.'}</span></div>
                 </div>
               ` : '<p class="text-[10px] text-tg-muted">Укажи начало события ниже, чтобы увидеть прогресс по времени.</p>'}
             </section>
@@ -3782,7 +3789,7 @@
           const startedAt = raw ? new Date(raw).toISOString() : null;
           saveStartBtn.disabled = true;
           try {
-            const result = await TelegramNotifications.saveEventState({ car_id: String(car.id), event_id: String(car.id), event_started_at: startedAt, event_days: Number(car.days) === 5 ? 5 : 7 });
+            const result = await TelegramNotifications.saveEventState({ car_id: String(car.id), event_id: String(car.id), event_started_at: startedAt, event_days: normalizeEventDurationDays(car.days, 7) });
             notificationTicketCache = result.event || null;
             notificationLoadedCarId = String(car.id);
             renderView();
