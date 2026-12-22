@@ -3845,6 +3845,10 @@
           return;
         }
         renderHeaderAndNav();
+        if (state.activeTab !== 'notifications' && notificationCountdownTimer) {
+          clearInterval(notificationCountdownTimer);
+          notificationCountdownTimer = null;
+        }
         if (state.activeTab === 'notifications') {
           const activeCarId = String((getCurrentCar() && getCurrentCar().id) || '');
           if (notificationsLoaded && notificationLoadedCarId !== activeCarId) { notificationsLoaded = false; notificationTicketCache = null; }
