@@ -3588,6 +3588,16 @@
         return String(minutes).padStart(2, '0') + ':' + String(seconds).padStart(2, '0');
       }
 
+      function formatFullRecoveryCountdown(totalSeconds) {
+        const safeSeconds = Math.max(0, Math.ceil(Number(totalSeconds) || 0));
+        const days = Math.floor(safeSeconds / 86400);
+        const hours = Math.floor((safeSeconds % 86400) / 3600);
+        const minutes = Math.floor((safeSeconds % 3600) / 60);
+        const seconds = safeSeconds % 60;
+        const clock = [hours, minutes, seconds].map((value) => String(value).padStart(2, '0')).join(':');
+        return days > 0 ? days + ' дн. ' + clock : clock;
+      }
+
       function renderNotificationsView() {
         if (!TelegramNotifications.isAvailable()) {
           return `<section class="bg-tg-card border border-tg-border rounded-2xl p-4 space-y-2">
@@ -3663,10 +3673,10 @@
           if (!Number.isNaN(nextDate.getTime())) {
             try {
               nextText = new Intl.DateTimeFormat('ru-RU', {
-                timeZone: timezone, dateStyle: 'short', timeStyle: 'short'
-              }).format(nextDate) + ' (' + timezone + ')';
+                timeZone: timezone, timeStyle: 'short'
+              }).format(nextDate);
             } catch (_) {
-              nextText = nextDate.toLocaleString('ru-RU');
+              nextText = nextDate.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
             }
           }
         }
@@ -3676,6 +3686,19 @@
           ? Math.max(0, Math.min(3300, Math.ceil((new Date(tickets.next_ticket_at).getTime() - Date.now()) / 1000)))
           : null;
         const countdownInputValue = secondsUntil === null ? '' : formatTicketCountdown(secondsUntil);
+        const fullRecoveryTicketsNeeded = tickets
+          ? Math.max(0, Number(tickets.max_tickets) - Number(tickets.current_tickets))
+          : 0;
+        const fullRecoveryTarget = tickets && fullRecoveryTicketsNeeded > 0 && tickets.next_ticket_at
+          ? new Date(tickets.next_ticket_at).getTime() + (fullRecoveryTicketsNeeded - 1) * 55 * 60000
+          : NaN;
+        const fullRecoveryText = !tickets
+          ? 'Таймер ещё не синхронизирован'
+          : fullRecoveryTicketsNeeded === 0
+            ? 'Запас полный'
+            : Number.isFinite(fullRecoveryTarget)
+              ? '<span id="notificationFullRecoveryCountdown" class="text-sky-300 tabular-nums">' + formatFullRecoveryCountdown(Math.max(0, Math.ceil((fullRecoveryTarget - Date.now()) / 1000))) + '</span>'
+              : 'Таймер ещё не синхронизирован';
         const timeInput = (id, label, value) => `<label class="block space-y-1"><span class="text-[10px] font-semibold text-tg-muted">${label}</span><input id="${id}" type="time" value="${escapeHtml(notificationTimeValue(value))}" class="w-full rounded-lg border border-tg-border bg-tg-bg px-2.5 py-2 text-xs text-white" /></label>`;
         const numberInput = (id, label, value, min, max, placeholder = '') => `<label class="block min-w-0 space-y-1"><span class="text-[10px] font-semibold text-tg-muted">${label}</span><input id="${id}" type="number" min="${min}" max="${max}" step="1" value="${value === null || value === undefined ? '' : escapeHtml(String(value))}" placeholder="${placeholder}" class="w-full rounded-lg border border-tg-border bg-tg-bg px-2.5 py-2 text-xs text-white" /></label>`;
         const checked = (value) => value === true ? 'checked' : '';
@@ -3699,6 +3722,7 @@
               <div class="flex items-center justify-between gap-2"><b class="text-xs text-white">Билеты — ${escapeHtml(currentCar && currentCar.name || 'текущая машина')}</b><span class="text-[10px] text-tg-muted">Восстановление 55 минут</span></div>
               <div class="flex items-center justify-between"><span class="text-xs text-slate-300">Текущий запас</span><b class="text-sm text-sky-300">${tickets ? currentTickets + ' / ' + maxTickets : 'Не синхронизирован'}</b></div>
               <div class="text-[11px] text-tg-muted">Следующий билет: ${escapeHtml(nextText)}${secondsUntil !== null ? ' · через <b id="notificationTicketCountdown" class="text-sky-300 tabular-nums">' + formatTicketCountdown(secondsUntil) + '</b>' : ''}</div>
+              <div class="text-[11px] text-tg-muted">Полное восстановление: ${fullRecoveryText}</div>
               <div class="grid grid-cols-2 gap-2">
                 ${numberInput('notificationCurrentTickets','Сейчас билетов',currentTickets,0,99,'Например, 3')}
                 ${numberInput('notificationMaxTickets','Максимум билетов',maxTickets,1,99,'Укажи свой максимум')}
@@ -3786,14 +3810,31 @@
           notificationProgressTimer = null;
         }
         const countdownEl = document.getElementById('notificationTicketCountdown');
-        const countdownTarget = notificationTicketCache && notificationTicketCache.next_ticket_at
-          ? new Date(notificationTicketCache.next_ticket_at).getTime()
+        const fullRecoveryEl = document.getElementById('notificationFullRecoveryCountdown');
+        const ticketState = notificationTicketCache;
+        const countdownTarget = ticketState && ticketState.next_ticket_at
+          ? new Date(ticketState.next_ticket_at).getTime()
           : NaN;
-        if (countdownEl && Number.isFinite(countdownTarget)) {
+        const ticketsNeeded = ticketState
+          ? Math.max(0, Number(ticketState.max_tickets) - Number(ticketState.current_tickets))
+          : 0;
+        const fullRecoveryTarget = ticketsNeeded > 0 && Number.isFinite(countdownTarget)
+          ? countdownTarget + (ticketsNeeded - 1) * 55 * 60000
+          : NaN;
+        if ((countdownEl && Number.isFinite(countdownTarget)) || (fullRecoveryEl && Number.isFinite(fullRecoveryTarget))) {
           const updateCountdown = () => {
-            const remaining = Math.max(0, Math.ceil((countdownTarget - Date.now()) / 1000));
-            countdownEl.textContent = formatTicketCountdown(remaining);
-            if (remaining <= 0 && notificationCountdownTimer) {
+            const now = Date.now();
+            if (countdownEl && Number.isFinite(countdownTarget)) {
+              const remaining = Math.max(0, Math.ceil((countdownTarget - now) / 1000));
+              countdownEl.textContent = formatTicketCountdown(remaining);
+            }
+            if (fullRecoveryEl && Number.isFinite(fullRecoveryTarget)) {
+              const remaining = Math.max(0, Math.ceil((fullRecoveryTarget - now) / 1000));
+              fullRecoveryEl.textContent = formatFullRecoveryCountdown(remaining);
+            }
+            if ((!Number.isFinite(countdownTarget) || now >= countdownTarget) &&
+                (!Number.isFinite(fullRecoveryTarget) || now >= fullRecoveryTarget) &&
+                notificationCountdownTimer) {
               clearInterval(notificationCountdownTimer);
               notificationCountdownTimer = null;
             }
