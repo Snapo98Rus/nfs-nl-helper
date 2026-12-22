@@ -3697,7 +3697,7 @@
           : fullRecoveryTicketsNeeded === 0
             ? 'Запас полный'
             : Number.isFinite(fullRecoveryTarget)
-              ? '<span id="notificationFullRecoveryCountdown" class="text-sky-300 tabular-nums">' + formatFullRecoveryCountdown(Math.max(0, Math.ceil((fullRecoveryTarget - Date.now()) / 1000))) + '</span>'
+              ? '<span class="text-white tabular-nums">' + escapeHtml(new Intl.DateTimeFormat('ru-RU', { timeZone: timezone, hour: '2-digit', minute: '2-digit' }).format(new Date(fullRecoveryTarget))) + '</span> — через <span id="notificationFullRecoveryCountdown" class="text-sky-300 tabular-nums">' + formatFullRecoveryCountdown(Math.max(0, Math.ceil((fullRecoveryTarget - Date.now()) / 1000))) + '</span>'
               : 'Таймер ещё не синхронизирован';
         const timeInput = (id, label, value) => `<label class="block space-y-1"><span class="text-[10px] font-semibold text-tg-muted">${label}</span><input id="${id}" type="time" value="${escapeHtml(notificationTimeValue(value))}" class="w-full rounded-lg border border-tg-border bg-tg-bg px-2.5 py-2 text-xs text-white" /></label>`;
         const numberInput = (id, label, value, min, max, placeholder = '') => `<label class="block min-w-0 space-y-1"><span class="text-[10px] font-semibold text-tg-muted">${label}</span><input id="${id}" type="number" min="${min}" max="${max}" step="1" value="${value === null || value === undefined ? '' : escapeHtml(String(value))}" placeholder="${placeholder}" class="w-full rounded-lg border border-tg-border bg-tg-bg px-2.5 py-2 text-xs text-white" /></label>`;
