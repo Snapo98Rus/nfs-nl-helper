@@ -3597,11 +3597,12 @@
             const elapsed = Math.max(0, Date.now() - progressStartedAt);
             const percent = Math.max(0, Math.min(100, Math.floor(elapsed / progressDuration * 100)));
             const remaining = Math.max(0, progressDuration - elapsed);
-            const fullHoursLeft = Math.floor(remaining / 3600000);
+            const fullDaysLeft = Math.floor(remaining / 86400000);
+            const fullHoursLeft = Math.floor((remaining % 86400000) / 3600000);
             progressFill.style.width = percent + '%';
             if (progressPercent) progressPercent.textContent = percent + '%';
             if (progressRemaining) progressRemaining.textContent = remaining > 0
-              ? 'Осталось: ' + fullHoursLeft + ' ч.'
+              ? 'Осталось: ' + fullDaysLeft + ' дн. ' + fullHoursLeft + ' ч.'
               : 'Событие завершено';
             if (progressDay) {
               const day = Math.floor(elapsed / 86400000) + 1;
@@ -3662,7 +3663,7 @@
                   <div class="w-full h-2.5 bg-tg-bg rounded-full overflow-hidden border border-tg-border/60">
                     <div id="notificationEventProgressFill" class="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-300" style="width: ${eventProgressPercent}%"></div>
                   </div>
-                  <div class="flex items-center justify-between gap-2 text-[10px] text-tg-muted"><span id="notificationEventElapsedLabel">Из ${eventDays} дней</span><span id="notificationEventRemaining">Осталось: ${eventRemainingMs > 0 ? Math.floor(eventRemainingMs / 3600000) + ' ч.' : '0 ч.'}</span></div>
+                  <div class="flex items-center justify-between gap-2 text-[10px] text-tg-muted"><span id="notificationEventElapsedLabel">Из ${eventDays} дней</span><span id="notificationEventRemaining">${eventRemainingMs > 0 ? 'Осталось: ' + Math.floor(eventRemainingMs / 86400000) + ' дн. ' + Math.floor((eventRemainingMs % 86400000) / 3600000) + ' ч.' : 'Событие завершено'}</span></div>
                 </div>
               ` : '<p class="text-[10px] text-tg-muted">Укажи начало события ниже, чтобы увидеть прогресс по времени.</p>'}
             </section>
