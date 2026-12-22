@@ -1899,6 +1899,7 @@
       let notificationsLoadError = '';
       let notificationSnapshotTimer = null;
       let notificationCountdownTimer = null;
+      let notificationProgressTimer = null;
       let notificationSnapshotSyncInFlight = false;
       let notificationSnapshotSyncPending = false;
 
@@ -3573,11 +3574,50 @@
 
         const settings = notificationSettingsCache || {};
         const tickets = notificationTicketCache;
+        const progressFill = document.getElementById('notificationEventProgressFill');
+        const progressPercent = document.getElementById('notificationEventProgressPercent');
+        const progressRemaining = document.getElementById('notificationEventRemaining');
+        const progressDay = document.getElementById('notificationEventDay');
+        const progressStartedAt = notificationTicketCache && notificationTicketCache.event_started_at
+          ? new Date(notificationTicketCache.event_started_at).getTime()
+          : NaN;
+        const progressDays = normalizeDaysCount(notificationTicketCache && notificationTicketCache.event_days || (getCurrentCar() && getCurrentCar().days), 7);
+        const progressDuration = progressDays * 86400000;
+        if (progressFill && Number.isFinite(progressStartedAt)) {
+          const updateEventProgress = () => {
+            const elapsed = Math.max(0, Date.now() - progressStartedAt);
+            const percent = Math.max(0, Math.min(100, Math.floor(elapsed / progressDuration * 100)));
+            const remaining = Math.max(0, progressDuration - elapsed);
+            const daysLeft = Math.floor(remaining / 86400000);
+            const hoursLeft = Math.floor((remaining % 86400000) / 3600000);
+            const minutesLeft = Math.floor((remaining % 3600000) / 60000);
+            progressFill.style.width = percent + '%';
+            if (progressPercent) progressPercent.textContent = percent + '%';
+            if (progressRemaining) progressRemaining.textContent = remaining > 0
+              ? 'Осталось: ' + daysLeft + ' дн. ' + String(hoursLeft).padStart(2, '0') + ' ч. ' + String(minutesLeft).padStart(2, '0') + ' мин.'
+              : 'Событие завершено';
+            if (progressDay) {
+              const day = Math.floor(elapsed / 86400000) + 1;
+              const effective = progressDays === 7 && day >= 6 ? 7 : Math.min(day, progressDays);
+              progressDay.textContent = progressDays === 7 && day === 6
+                ? 'Дни 6 и 7 открыты'
+                : 'День ' + effective + ' из ' + progressDays;
+            }
+          };
+          updateEventProgress();
+          notificationProgressTimer = setInterval(updateEventProgress, 1000);
+        }
         const currentCar = getCurrentCar();
         const carId = String((currentCar && currentCar.id) || '');
-        const eventStartedValue = tickets && tickets.event_started_at ? new Date(new Date(tickets.event_started_at).getTime() - new Date(tickets.event_started_at).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
-        const eventDay = tickets && tickets.event_started_at ? Math.floor(Math.max(0, Date.now() - new Date(tickets.event_started_at).getTime()) / 86400000) + 1 : 0;
-        const effectiveDay = tickets && Number(tickets.event_days || (currentCar && currentCar.days)) === 7 && eventDay >= 6 ? 7 : eventDay;
+        const eventStartedAtMs = tickets && tickets.event_started_at ? new Date(tickets.event_started_at).getTime() : NaN;
+        const eventStartedValue = Number.isFinite(eventStartedAtMs) ? new Date(eventStartedAtMs - new Date(eventStartedAtMs).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
+        const eventDays = normalizeDaysCount(tickets && tickets.event_days || (currentCar && currentCar.days), 7);
+        const eventDurationMs = eventDays * 86400000;
+        const eventElapsedMs = Number.isFinite(eventStartedAtMs) ? Math.max(0, Date.now() - eventStartedAtMs) : 0;
+        const eventProgressPercent = Number.isFinite(eventStartedAtMs) ? Math.max(0, Math.min(100, Math.floor(eventElapsedMs / eventDurationMs * 100))) : 0;
+        const eventRemainingMs = Number.isFinite(eventStartedAtMs) ? Math.max(0, eventDurationMs - eventElapsedMs) : eventDurationMs;
+        const eventDay = Number.isFinite(eventStartedAtMs) ? Math.floor(eventElapsedMs / 86400000) + 1 : 0;
+        const effectiveDay = eventDay ? (eventDays === 7 && eventDay >= 6 ? 7 : Math.min(eventDay, eventDays)) : 0;
         const timezone = String(settings.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
         let nextText = 'Таймер ещё не синхронизирован';
         if (tickets && tickets.current_tickets >= tickets.max_tickets) {
@@ -3608,10 +3648,16 @@
           <section class="bg-tg-card border border-tg-border rounded-2xl p-3 space-y-3">
             <div><h1 class="text-base font-extrabold text-white">Уведомления Telegram</h1><p class="text-[11px] text-tg-muted">Бот подключён. Настройки сохраняются на сервере и действуют, даже когда WebApp закрыт.</p></div>
             <section class="rounded-xl border border-sky-400/25 bg-tg-bg p-3 space-y-2">
-              <div class="flex items-center justify-between gap-2"><b class="text-xs text-white">Событие: ${escapeHtml(currentCar && currentCar.name || 'Машина')}</b><span class="text-[10px] text-tg-muted">${effectiveDay ? (effectiveDay === 7 && eventDay === 6 ? 'Дни 6 и 7 открыты' : 'День ' + effectiveDay + ' из ' + (tickets.event_days || currentCar.days || 7)) : 'Не начато'}</span></div>
-              <label class="block space-y-1"><span class="text-[10px] font-semibold text-tg-muted">Дата и время начала события</span><input id="notificationEventStartedAt" type="datetime-local" value="${escapeHtml(eventStartedValue)}" class="w-full rounded-lg border border-tg-border bg-tg-card px-2.5 py-2 text-xs text-white" /></label>
-              <p class="text-[10px] text-tg-muted">Настройка действует только для этой машины и твоего аккаунта. День длится 24 часа; у 7-дневного события дни 6 и 7 открываются одновременно.</p>
-              <button id="saveNotificationEventStartBtn" type="button" class="w-full rounded-xl border border-sky-400/40 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-200">Сохранить начало события</button>
+              <div class="flex items-center justify-between gap-2"><b class="text-xs text-white">Событие: ${escapeHtml(currentCar && currentCar.name || 'Машина')}</b><span id="notificationEventDay" class="text-[10px] text-tg-muted">${effectiveDay ? (eventDays === 7 && eventDay === 6 ? 'Дни 6 и 7 открыты' : 'День ' + effectiveDay + ' из ' + eventDays) : 'Не начато'}</span></div>
+              ${Number.isFinite(eventStartedAtMs) ? `
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between gap-2 text-[11px]"><span class="text-slate-300">Прошло времени</span><b id="notificationEventProgressPercent" class="text-emerald-300 tabular-nums">${eventProgressPercent}%</b></div>
+                  <div class="w-full h-2.5 bg-tg-bg rounded-full overflow-hidden border border-tg-border/60">
+                    <div id="notificationEventProgressFill" class="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-300" style="width: ${eventProgressPercent}%"></div>
+                  </div>
+                  <div class="flex items-center justify-between gap-2 text-[10px] text-tg-muted"><span id="notificationEventElapsedLabel">Из ${eventDays} дней</span><span id="notificationEventRemaining">Осталось: ${eventRemainingMs > 0 ? Math.ceil(eventRemainingMs / 86400000) + ' дн.' : '0 дн.'}</span></div>
+                </div>
+              ` : '<p class="text-[10px] text-tg-muted">Укажи начало события ниже, чтобы увидеть прогресс по времени.</p>'}
             </section>
             <div class="rounded-xl border border-tg-border bg-tg-bg p-3 space-y-2">
               <div class="flex items-center justify-between gap-2"><b class="text-xs text-white">Билеты — ${escapeHtml(currentCar && currentCar.name || 'текущая машина')}</b><span class="text-[10px] text-tg-muted">Восстановление 55 минут</span></div>
@@ -3653,6 +3699,12 @@
                   ${timeInput('storeWindowEnd','Конец интервала',settings.store_window_end)}
                 </div>
               </div>
+              <section class="rounded-xl border border-sky-400/25 bg-tg-bg p-3 space-y-2">
+                <b class="text-xs text-white">Начало события — ${escapeHtml(currentCar && currentCar.name || 'текущая машина')}</b>
+                <label class="block space-y-1"><span class="text-[10px] font-semibold text-tg-muted">Дата и время начала события</span><input id="notificationEventStartedAt" type="datetime-local" value="${escapeHtml(eventStartedValue)}" class="w-full rounded-lg border border-tg-border bg-tg-card px-2.5 py-2 text-xs text-white" /></label>
+                <p class="text-[10px] text-tg-muted">Настройка действует только для этой машины и твоего аккаунта. День длится 24 часа; у 7-дневного события дни 6 и 7 открываются одновременно.</p>
+                <button id="saveNotificationEventStartBtn" type="button" class="w-full rounded-xl border border-sky-400/40 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-200">Сохранить начало события</button>
+              </section>
               <div class="rounded-xl border border-tg-border bg-tg-bg p-3 space-y-2">
                 <b class="text-xs text-white">Часовой пояс</b>
                 <input id="notificationTimezone" type="text" maxlength="100" value="${escapeHtml(timezone)}" placeholder="Europe/Berlin" class="w-full rounded-lg border border-tg-border bg-tg-card px-2.5 py-2 text-xs text-white" />
@@ -3692,6 +3744,10 @@
         if (notificationCountdownTimer) {
           clearInterval(notificationCountdownTimer);
           notificationCountdownTimer = null;
+        }
+        if (notificationProgressTimer) {
+          clearInterval(notificationProgressTimer);
+          notificationProgressTimer = null;
         }
         const countdownEl = document.getElementById('notificationTicketCountdown');
         const countdownTarget = notificationTicketCache && notificationTicketCache.next_ticket_at
