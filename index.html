@@ -1877,6 +1877,7 @@
       let pendingParsedGuide = null;
       const eventCashCache = {};
       const eventCashLoading = {};
+      const eventCashBalanceInputs = {};
       const expandedCashStats = {};
       let saveTimer = null;
       let pendingSyncOptions = {};
@@ -3079,12 +3080,15 @@
         const maximum = amounts.length ? Math.max(...amounts) : null;
         const community = data.community;
         const expanded = Boolean(expandedCashStats[eventId]);
-        const lastAmount = attempts.length ? Number(attempts[0].amount) : '';
+        const balanceValue = Object.prototype.hasOwnProperty.call(eventCashBalanceInputs, eventId)
+          ? eventCashBalanceInputs[eventId]
+          : '';
         const fmt = (value) => value === null || value === undefined || !Number.isFinite(Number(value))
           ? '—'
           : new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(Number(value));
-        let html = '<form data-cash-form="' + escapeHtml(eventId) + '" class="flex items-center gap-2">' +
-          '<input type="number" min="1" max="1000000" step="1" data-cash-input="' + escapeHtml(eventId) + '" value="' + (lastAmount === '' ? '' : escapeHtml(lastAmount)) + '" placeholder="Деньги за слив" aria-label="Деньги за попытку" class="min-w-0 flex-1 w-24 bg-tg-card border border-tg-border rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400" />' +
+        let html = '<form data-cash-form="' + escapeHtml(eventId) + '" class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">' +
+          '<input type="number" min="0" step="1" data-cash-input="' + escapeHtml(eventId) + '" placeholder="Кредиты" aria-label="Кредиты после гонки" class="min-w-0 w-full bg-tg-card border border-tg-border rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400" />' +
+          '<input type="number" min="0" step="1" data-cash-balance-input="' + escapeHtml(eventId) + '" value="' + escapeHtml(balanceValue) + '" placeholder="Было на счету" aria-label="Было на счету до гонки" class="min-w-0 w-full bg-tg-card border border-tg-border rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400" />' +
           '<button type="submit" class="touch-btn shrink-0 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-extrabold">+ Попытка</button>' +
           '</form>' +
           '<button type="button" data-cash-stats-toggle="' + escapeHtml(eventId) + '" class="text-left flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]">' +
@@ -4495,9 +4499,19 @@
             if (form.dataset.saving === '1') return;
             const eventId = form.getAttribute('data-cash-form');
             const input = form.querySelector('[data-cash-input]');
-            const amount = Math.floor(Number(input && input.value));
-            if (!eventId || !Number.isInteger(amount) || amount < 1 || amount > 1000000) {
-              showToast('Введи сумму от 1 до 1 000 000');
+            const balanceInput = form.querySelector('[data-cash-balance-input]');
+            const creditsRaw = input ? input.value.trim() : '';
+            const balanceRaw = balanceInput ? balanceInput.value.trim() : '';
+            const creditsValue = Number(creditsRaw);
+            const hasBalance = balanceRaw !== '';
+            const balanceValue = hasBalance ? Number(balanceRaw) : null;
+            const amount = hasBalance ? creditsValue - balanceValue : creditsValue;
+            const validCredits = creditsRaw !== '' && Number.isSafeInteger(creditsValue) && creditsValue >= 0;
+            const validBalance = !hasBalance || (Number.isSafeInteger(balanceValue) && balanceValue >= 0);
+            if (!eventId || !validCredits || !validBalance || !Number.isInteger(amount) || amount < 1 || amount > 1000000) {
+              showToast(hasBalance
+                ? 'Проверь баланс: разница должна быть от 1 до 1 000 000 кредитов'
+                : 'Введи кредиты от 1 до 1 000 000');
               return;
             }
             form.dataset.saving = '1';
@@ -4505,6 +4519,8 @@
             if (submit) submit.disabled = true;
             try {
               await CloudStorage.addEventCashAttempt(eventId, amount, createEventId());
+              if (hasBalance) eventCashBalanceInputs[eventId] = String(creditsValue);
+              if (input) input.value = '';
               await refreshCashData(eventId);
               showToast('Попытка сохранена');
             } catch (err) {
