@@ -4111,7 +4111,7 @@
           markCarEdited(car.id);
           pushHistory(prog, `Цели фарма для ${getTargetLabel(starKey)} отредактированы`);
           huntGoalEditorOpen = false;
-          scheduleSave({ progress: true });
+          scheduleSave({ progress: true, progressCarId: car.id });
           renderView();
           showToast('Цели фарма сохранены');
         });
@@ -4156,7 +4156,7 @@
               prog.targetStars = star;
               markCarEdited(car.id);
               pushHistory(prog, `Цель события изменена на ${getTargetLabel(star)}`);
-              scheduleSave({ progress: true });
+              scheduleSave({ progress: true, progressCarId: car.id });
               renderView();
             }
           });
@@ -4192,7 +4192,7 @@
               pushHistory(prog, `${part.name} — отменена покупка (−1)`);
             }
             markCarEdited(car.id);
-            scheduleSave({ progress: true });
+            scheduleSave({ progress: true, progressCarId: car.id });
             renderView();
           });
         });
@@ -4211,7 +4211,7 @@
             prog.calculatorWarehouse[partId] = Math.min(9999, (Number(prog.calculatorWarehouse[partId]) || 0) + 1);
             markCarEdited(car.id);
             pushHistory(prog, `${part.name} +1`);
-            scheduleSave({ progress: true });
+            scheduleSave({ progress: true, progressCarId: car.id });
             renderView();
             showToast(`${part.name}: +1`);
           });
@@ -4229,7 +4229,7 @@
             prog.warehouseStock[partId] = nextHuntCount;
             markCarEdited(car.id);
             pushHistory(prog, `${part.name} −1`);
-            scheduleSave({ progress: true });
+            scheduleSave({ progress: true, progressCarId: car.id });
             renderView();
           });
         });
@@ -4279,7 +4279,7 @@
             applyCompletedEventsUpTo(car, prog, eventNow.day, eventNow.eventIndex + 1, { syncHuntInventory: false });
             pushHistory(prog, `Текущее событие: День ${eventNow.day}, Событие ${eventNow.eventNumber} — ${PARTS_BY_ID[partId].name} (+1 на склад калькулятора)`);
             markCarEdited(car.id);
-            scheduleSave({ progress: true });
+            scheduleSave({ progress: true, progressCarId: car.id });
             renderView();
             showToast(`${PARTS_BY_ID[partId].name}: +1 на склад калькулятора`);
           });
@@ -4347,7 +4347,7 @@
           }
           markCarEdited(car.id);
           pushHistory(prog, 'Добыча выровнена по гаражу: синхронизированы loggedParts и warehouseStock');
-          scheduleSave({ progress: true });
+          scheduleSave({ progress: true, progressCarId: car.id });
           renderView();
           showToast(unresolved ? `Добыча выровнена; ${unresolved} материалов имеют избыток фикс-наград` : 'Добыча и склад синхронизированы с гаражом');
         });
@@ -4430,7 +4430,7 @@
         document.querySelectorAll('.definition-move-btn').forEach((btn) => btn.addEventListener('click', () => { const i=definitions.findIndex(d=>d.id===btn.dataset.id); const j=i+Number(btn.dataset.direction); if(i<0||j<0||j>=definitions.length)return; [definitions[i],definitions[j]]=[definitions[j],definitions[i]]; definitions.forEach((d,k)=>d.order=k+1); saveDefinitions(); }));
         document.querySelectorAll('[data-calculator-stock]').forEach((btn) => btn.addEventListener('click', () => {
           const id=btn.dataset.calculatorStock, delta=Number(btn.dataset.delta)||0; if(!PARTS_BY_ID[id]||!delta)return;
-          prog.calculatorWarehouse[id]=Math.max(0,Math.min(9999,(Number(prog.calculatorWarehouse[id])||0)+delta)); markCarEdited(car.id); scheduleSave({ progress: true }); renderView();
+          prog.calculatorWarehouse[id]=Math.max(0,Math.min(9999,(Number(prog.calculatorWarehouse[id])||0)+delta)); markCarEdited(car.id); scheduleSave({ progress: true, progressCarId: car.id }); renderView();
         }));
         document.querySelectorAll('[data-garage-check-all]').forEach((btn) => btn.addEventListener('click', () => {
           const systemKey = btn.dataset.garageCheckAll;
@@ -4457,7 +4457,7 @@
           }
           if (!newlyInstalled) return;
           markCarEdited(car.id);
-          scheduleSave({ progress: true });
+          scheduleSave({ progress: true, progressCarId: car.id });
           renderView();
           showToast(`${SYSTEMS_BY_KEY[systemKey].name}: отмечены все материалы`);
         }));
@@ -4481,14 +4481,14 @@
           garage.installedCounts = garage.installedCounts || emptyPartMap(0);
           garage.installedCounts[partId] = Math.max(0, (Number(garage.installedCounts[partId]) || 0) + (next ? 1 : -1));
           if(next && Number(prog.calculatorWarehouse[partId]||0)>0) prog.calculatorWarehouse[partId]-=1;
-          markCarEdited(car.id); scheduleSave({ progress: true }); renderView();
+          markCarEdited(car.id); scheduleSave({ progress: true, progressCarId: car.id }); renderView();
         }));
         document.querySelectorAll('[data-garage-advance]').forEach((btn) => btn.addEventListener('click', () => {
           const key=btn.dataset.garageAdvance, garage=prog.calculatorGarage[key]; if(!garage)return;
           const def=definitions[garage.index]; if(!def)return;
           const parts=PARTS_CATALOG.filter(p=>p.system===key);
           const ready=parts.every(part=>(garage.checks[part.id]||[]).filter(Boolean).length>=getCalculatorRequirements(def,part)); if(!ready||garage.index>=definitions.length-1)return;
-          garage.index+=1; garage.checks={}; markCarEdited(car.id); scheduleSave({ progress: true }); renderView(); showToast(`${SYSTEMS_BY_KEY[key].name}: установлен следующий ап`);
+          garage.index+=1; garage.checks={}; markCarEdited(car.id); scheduleSave({ progress: true, progressCarId: car.id }); renderView(); showToast(`${SYSTEMS_BY_KEY[key].name}: установлен следующий ап`);
         }));
       }
 
@@ -4654,7 +4654,7 @@
             const allDone = Boolean(prog.completedDays[selectedDay]) || completedCount >= dayEvents.length;
             applyCompletedEventsUpTo(car, prog, selectedDay, allDone ? 0 : dayEvents.length);
             markCarEdited(car.id);
-            scheduleSave({ progress: true });
+            scheduleSave({ progress: true, progressCarId: car.id });
             renderView();
           });
         }
@@ -4666,7 +4666,7 @@
             const nextCount = currentDone === evNum ? evNum - 1 : evNum;
             applyCompletedEventsUpTo(car, prog, selectedDay, nextCount);
             markCarEdited(car.id);
-            scheduleSave({ progress: true });
+            scheduleSave({ progress: true, progressCarId: car.id });
             renderView();
           });
         });
@@ -4843,7 +4843,7 @@
         if (clearHistBtn) {
           clearHistBtn.addEventListener('click', () => {
             prog.actionHistory = [];
-            scheduleSave({ progress: true });
+            scheduleSave({ progress: true, progressCarId: car.id });
             renderView();
             showToast('История очищена');
           });
