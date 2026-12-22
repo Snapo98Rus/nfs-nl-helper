@@ -4039,7 +4039,7 @@
         if (toggleGoalEditorBtn) toggleGoalEditorBtn.addEventListener('click', () => { huntGoalEditorOpen = !huntGoalEditorOpen; renderView(); });
         const copyBaseGoalsBtn = document.getElementById('copyBaseHuntGoalsBtn');
         if (copyBaseGoalsBtn) copyBaseGoalsBtn.addEventListener('click', () => {
-          const starKey = String(prog.targetStars || 4);
+          const starKey = '4'; // «Скопировать из базы» всегда берёт базовые цели автомобиля, независимо от выбранной звёздности.
           const templateRequirements = car._templateData && car._templateData.requirementsByStars;
           let baseGoals = templateRequirements && templateRequirements[starKey];
           const effectiveGoals = car.requirementsByStars && car.requirementsByStars[starKey];
