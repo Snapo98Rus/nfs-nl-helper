@@ -397,7 +397,7 @@ Deno.serve(async (req: Request) => {
       if (typeof carId !== "string" || !carId.trim() || carId.length > 160 ||
           typeof eventId !== "string" || !eventId.trim() || eventId.length > 160 ||
           (startedAt !== null && (typeof startedAt !== "string" || !Number.isFinite(Date.parse(startedAt)))) ||
-          ![5, 7].includes(days)) {
+          ![5, 6, 7].includes(days)) {
         return json({ ok: false, error: "invalid_event_schedule" }, 400);
       }
       const existing = await dbRequest(
