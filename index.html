@@ -1898,6 +1898,7 @@
       let notificationsLoaded = false;
       let notificationsLoadError = '';
       let notificationSnapshotTimer = null;
+      let notificationCountdownTimer = null;
       let notificationSnapshotSyncInFlight = false;
       let notificationSnapshotSyncPending = false;
 
@@ -3542,6 +3543,13 @@
         return typeof value === 'string' && value.length >= 5 ? value.slice(0, 5) : '';
       }
 
+      function formatTicketCountdown(totalSeconds) {
+        const safeSeconds = Math.max(0, Math.min(3300, Math.ceil(Number(totalSeconds) || 0)));
+        const minutes = Math.floor(safeSeconds / 60);
+        const seconds = safeSeconds % 60;
+        return String(minutes).padStart(2, '0') + ':' + String(seconds).padStart(2, '0');
+      }
+
       function renderNotificationsView() {
         if (!TelegramNotifications.isAvailable()) {
           return `<section class="bg-tg-card border border-tg-border rounded-2xl p-4 space-y-2">
@@ -3588,9 +3596,10 @@
         }
         const currentTickets = tickets ? Number(tickets.current_tickets) : '';
         const maxTickets = tickets && tickets.max_tickets !== null ? Number(tickets.max_tickets) : '';
-        const minutesUntil = tickets && tickets.next_ticket_at
-          ? Math.max(0, Math.min(55, Math.ceil((new Date(tickets.next_ticket_at).getTime() - Date.now()) / 60000)))
-          : '';
+        const secondsUntil = tickets && tickets.next_ticket_at
+          ? Math.max(0, Math.min(3300, Math.ceil((new Date(tickets.next_ticket_at).getTime() - Date.now()) / 1000)))
+          : null;
+        const countdownInputValue = secondsUntil === null ? '' : formatTicketCountdown(secondsUntil);
         const timeInput = (id, label, value) => `<label class="block space-y-1"><span class="text-[10px] font-semibold text-tg-muted">${label}</span><input id="${id}" type="time" value="${escapeHtml(notificationTimeValue(value))}" class="w-full rounded-lg border border-tg-border bg-tg-bg px-2.5 py-2 text-xs text-white" /></label>`;
         const numberInput = (id, label, value, min, max, placeholder = '') => `<label class="block min-w-0 space-y-1"><span class="text-[10px] font-semibold text-tg-muted">${label}</span><input id="${id}" type="number" min="${min}" max="${max}" step="1" value="${value === null || value === undefined ? '' : escapeHtml(String(value))}" placeholder="${placeholder}" class="w-full rounded-lg border border-tg-border bg-tg-bg px-2.5 py-2 text-xs text-white" /></label>`;
         const checked = (value) => value === true ? 'checked' : '';
@@ -3607,13 +3616,13 @@
             <div class="rounded-xl border border-tg-border bg-tg-bg p-3 space-y-2">
               <div class="flex items-center justify-between gap-2"><b class="text-xs text-white">Билеты — ${escapeHtml(currentCar && currentCar.name || 'текущая машина')}</b><span class="text-[10px] text-tg-muted">Восстановление 55 минут</span></div>
               <div class="flex items-center justify-between"><span class="text-xs text-slate-300">Текущий запас</span><b class="text-sm text-sky-300">${tickets ? currentTickets + ' / ' + maxTickets : 'Не синхронизирован'}</b></div>
-              <div class="text-[11px] text-tg-muted">Следующий билет: ${escapeHtml(nextText)}</div>
+              <div class="text-[11px] text-tg-muted">Следующий билет: ${escapeHtml(nextText)}${secondsUntil !== null ? ' · через <b id="notificationTicketCountdown" class="text-sky-300 tabular-nums">' + formatTicketCountdown(secondsUntil) + '</b>' : ''}</div>
               <div class="grid grid-cols-2 gap-2">
                 ${numberInput('notificationCurrentTickets','Сейчас билетов',currentTickets,0,99,'Например, 3')}
                 ${numberInput('notificationMaxTickets','Максимум билетов',maxTickets,1,99,'Укажи свой максимум')}
               </div>
-              ${numberInput('notificationMinutesUntil','Минут до следующего билета',minutesUntil,0,55,'Необязательно')}
-              <p class="text-[10px] text-tg-muted">Если таймер уже идёт, укажи оставшееся время. Если оставить поле пустым, при отсутствии активного таймера начнётся новый цикл на 55 минут.</p>
+              <label class="block min-w-0 space-y-1"><span class="text-[10px] font-semibold text-tg-muted">До следующего билета (ММ:СС)</span><input id="notificationMinutesUntil" type="text" inputmode="numeric" autocomplete="off" maxlength="5" pattern="[0-5][0-9]:[0-5][0-9]" value="${escapeHtml(countdownInputValue)}" placeholder="Например, 10:00" class="w-full rounded-lg border border-tg-border bg-tg-bg px-2.5 py-2 text-xs text-white" /></label>
+              <p class="text-[10px] text-tg-muted">Введи оставшееся время в формате ММ:СС — от 00:00 до 55:00. Если оставить поле пустым, при отсутствии активного таймера начнётся новый цикл на 55 минут.</p>
               <button id="syncNotificationTicketsBtn" type="button" class="w-full rounded-xl bg-tg-accent px-3 py-2.5 text-xs font-extrabold text-slate-950">Синхронизировать билеты</button>
               <div class="grid grid-cols-2 gap-2">
                 <button id="spendNotificationTicketBtn" type="button" ${!tickets || currentTickets <= 0 ? 'disabled' : ''} class="rounded-xl border border-amber-400/40 bg-amber-500/10 px-2 py-2.5 text-xs font-bold text-amber-200 disabled:opacity-40">Потратил билет</button>
@@ -3680,6 +3689,26 @@
       }
 
       function bindNotificationsEvents() {
+        if (notificationCountdownTimer) {
+          clearInterval(notificationCountdownTimer);
+          notificationCountdownTimer = null;
+        }
+        const countdownEl = document.getElementById('notificationTicketCountdown');
+        const countdownTarget = notificationTicketCache && notificationTicketCache.next_ticket_at
+          ? new Date(notificationTicketCache.next_ticket_at).getTime()
+          : NaN;
+        if (countdownEl && Number.isFinite(countdownTarget)) {
+          const updateCountdown = () => {
+            const remaining = Math.max(0, Math.ceil((countdownTarget - Date.now()) / 1000));
+            countdownEl.textContent = formatTicketCountdown(remaining);
+            if (remaining <= 0 && notificationCountdownTimer) {
+              clearInterval(notificationCountdownTimer);
+              notificationCountdownTimer = null;
+            }
+          };
+          updateCountdown();
+          notificationCountdownTimer = setInterval(updateCountdown, 1000);
+        }
         const currentCar = getCurrentCar();
         const carId = String((currentCar && currentCar.id) || '');
         const retry = document.getElementById('retryNotificationLoadBtn');
@@ -3712,19 +3741,26 @@
         if (syncBtn) syncBtn.addEventListener('click', async () => {
           const current = Number(document.getElementById('notificationCurrentTickets')?.value);
           const maximum = Number(document.getElementById('notificationMaxTickets')?.value);
-          const minutesRaw = document.getElementById('notificationMinutesUntil')?.value ?? '';
+          const timeRaw = String(document.getElementById('notificationMinutesUntil')?.value ?? '').trim();
           if (!Number.isInteger(current) || !Number.isInteger(maximum) || maximum < 1 || current < 0 || current > maximum) {
             showToast('Проверь текущее и максимальное количество билетов');
             return;
           }
           const payload = { current_tickets: current, max_tickets: maximum };
-          if (minutesRaw !== '') {
-            const minutes = Number(minutesRaw);
-            if (!Number.isInteger(minutes) || minutes < 0 || minutes > 55) {
-              showToast('Остаток времени должен быть от 0 до 55 минут');
+          if (timeRaw !== '') {
+            const match = /^(\\d{2}):(\\d{2})$/.exec(timeRaw);
+            if (!match) {
+              showToast('Введи время в формате ММ:СС, например 10:00');
               return;
             }
-            payload.minutes_until_next = minutes;
+            const minutes = Number(match[1]);
+            const seconds = Number(match[2]);
+            const totalSeconds = minutes * 60 + seconds;
+            if (seconds > 59 || totalSeconds > 3300) {
+              showToast('Остаток времени должен быть от 00:00 до 55:00');
+              return;
+            }
+            payload.seconds_until_next = totalSeconds;
           }
           syncBtn.disabled = true;
           try {
