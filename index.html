@@ -3748,7 +3748,7 @@
           }
           const payload = { current_tickets: current, max_tickets: maximum };
           if (timeRaw !== '') {
-            const match = /^(\\d{2}):(\\d{2})$/.exec(timeRaw);
+            const match = /^(\d{2}):(\d{2})$/.exec(timeRaw);
             if (!match) {
               showToast('Введи время в формате ММ:СС, например 10:00');
               return;
