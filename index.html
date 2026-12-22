@@ -3680,6 +3680,8 @@
       }
 
       function bindNotificationsEvents() {
+        const currentCar = getCurrentCar();
+        const carId = String((currentCar && currentCar.id) || '');
         const retry = document.getElementById('retryNotificationLoadBtn');
         if (retry) retry.addEventListener('click', () => {
           notificationsLoaded = false;
