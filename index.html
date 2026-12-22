@@ -3622,7 +3622,7 @@
                 ${numberInput('notificationMaxTickets','Максимум билетов',maxTickets,1,99,'Укажи свой максимум')}
               </div>
               <label class="block min-w-0 space-y-1"><span class="text-[10px] font-semibold text-tg-muted">До следующего билета (ММ:СС)</span><input id="notificationMinutesUntil" type="text" inputmode="numeric" autocomplete="off" maxlength="5" pattern="[0-5][0-9]:[0-5][0-9]" value="${escapeHtml(countdownInputValue)}" placeholder="Например, 10:00" class="w-full rounded-lg border border-tg-border bg-tg-bg px-2.5 py-2 text-xs text-white" /></label>
-              <p class="text-[10px] text-tg-muted">Введи оставшееся время в формате ММ:СС — от 00:00 до 55:00. Если оставить поле пустым, при отсутствии активного таймера начнётся новый цикл на 55 минут.</p>
+              <p class="text-[10px] text-tg-muted">Введи оставшееся время в формате ММ:СС — от 00:00 до 55:00. Если оставить поле пустым, таймер не будет установлен; при отметке траты билета запустится новый цикл на 55 минут.</p>
               <button id="syncNotificationTicketsBtn" type="button" class="w-full rounded-xl bg-tg-accent px-3 py-2.5 text-xs font-extrabold text-slate-950">Синхронизировать билеты</button>
               <div class="grid grid-cols-2 gap-2">
                 <button id="spendNotificationTicketBtn" type="button" ${!tickets || currentTickets <= 0 ? 'disabled' : ''} class="rounded-xl border border-amber-400/40 bg-amber-500/10 px-2 py-2.5 text-xs font-bold text-amber-200 disabled:opacity-40">Потратил билет</button>
