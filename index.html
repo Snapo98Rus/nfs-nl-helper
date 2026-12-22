@@ -3703,8 +3703,8 @@
                 ${numberInput('notificationCurrentTickets','Сейчас билетов',currentTickets,0,99,'Например, 3')}
                 ${numberInput('notificationMaxTickets','Максимум билетов',maxTickets,1,99,'Укажи свой максимум')}
               </div>
-              <label class="block min-w-0 space-y-1"><span class="text-[10px] font-semibold text-tg-muted">До следующего билета (ММ:СС)</span><input id="notificationMinutesUntil" type="text" inputmode="numeric" autocomplete="off" maxlength="5" pattern="[0-5][0-9]:[0-5][0-9]" value="${escapeHtml(countdownInputValue)}" placeholder="Например, 10:00" class="w-full rounded-lg border border-tg-border bg-tg-bg px-2.5 py-2 text-xs text-white" /></label>
-              <p class="text-[10px] text-tg-muted">Введи оставшееся время в формате ММ:СС — от 00:00 до 55:00. Если оставить поле пустым, таймер не будет установлен; при отметке траты билета запустится новый цикл на 55 минут.</p>
+              <label class="block min-w-0 space-y-1"><span class="text-[10px] font-semibold text-tg-muted">До следующего билета</span><input id="notificationMinutesUntil" type="text" inputmode="numeric" autocomplete="off" maxlength="5" value="${escapeHtml(countdownInputValue)}" placeholder="Минуты или ММ:СС" class="w-full rounded-lg border border-tg-border bg-tg-bg px-2.5 py-2 text-xs text-white" /></label>
+              <p class="text-[10px] text-tg-muted">Можно ввести число минут (например, 10), время с секундами (10:20) или только секунды (:20). Максимум — 55 минут. Пустое поле не устанавливает таймер; при отметке траты билета запускается цикл на 55 минут.</p>
               <button id="syncNotificationTicketsBtn" type="button" class="w-full rounded-xl bg-tg-accent px-3 py-2.5 text-xs font-extrabold text-slate-950">Синхронизировать билеты</button>
               <div class="grid grid-cols-2 gap-2">
                 <button id="spendNotificationTicketBtn" type="button" ${!tickets || currentTickets <= 0 ? 'disabled' : ''} class="rounded-xl border border-amber-400/40 bg-amber-500/10 px-2 py-2.5 text-xs font-bold text-amber-200 disabled:opacity-40">Потратил билет</button>
@@ -3840,16 +3840,16 @@
           }
           const payload = { current_tickets: current, max_tickets: maximum };
           if (timeRaw !== '') {
-            const match = /^(\d{2}):(\d{2})$/.exec(timeRaw);
-            if (!match) {
-              showToast('Введи время в формате ММ:СС, например 10:00');
+            const match = /^(?:(\d{1,2}))?(?::(\d{1,2}))?$/.exec(timeRaw);
+            if (!match || (match[1] === undefined && match[2] === undefined)) {
+              showToast('Введи минуты числом (10) или время с секундами (10:20 или :20)');
               return;
             }
-            const minutes = Number(match[1]);
-            const seconds = Number(match[2]);
+            const minutes = match[1] === undefined ? 0 : Number(match[1]);
+            const seconds = match[2] === undefined ? 0 : Number(match[2]);
             const totalSeconds = minutes * 60 + seconds;
             if (seconds > 59 || totalSeconds > 3300) {
-              showToast('Остаток времени должен быть от 00:00 до 55:00');
+              showToast('Остаток времени должен быть от 0 до 55 минут');
               return;
             }
             payload.seconds_until_next = totalSeconds;
