@@ -3127,6 +3127,20 @@
         const dayEvents = subEventsMap[selectedDay] || [];
         const completedCount = Number(prog.completedSubEvents[selectedDay] || 0);
         const allDayDone = Boolean(prog.completedDays[selectedDay]) || completedCount >= dayEvents.length;
+        let totalGuideEvents = 0;
+        let completedGuideEvents = 0;
+        for (let day = 1; day <= days; day++) {
+          const events = subEventsMap[day] || [];
+          const dayTotal = events.length;
+          const dayCompleted = Boolean(prog.completedDays[day])
+            ? dayTotal
+            : Math.min(dayTotal, Math.max(0, Number(prog.completedSubEvents[day]) || 0));
+          totalGuideEvents += dayTotal;
+          completedGuideEvents += dayCompleted;
+        }
+        const guideProgressPercent = totalGuideEvents > 0
+          ? Math.round(completedGuideEvents / totalGuideEvents * 100)
+          : 0;
 
         const dayFixedSummary = {};
         const hasBindings = dayEvents.some((ev) => Boolean(ev.partId));
@@ -3172,6 +3186,16 @@
               >
                 ${allDayDone ? 'День отмечен ✓' : 'Отметить весь день'}
               </button>
+              </div>
+            </div>
+
+            <div class="space-y-1.5 rounded-xl bg-tg-bg/60 border border-tg-border/70 px-3 py-2">
+              <div class="flex items-center justify-between gap-2 text-[10px]">
+                <span class="font-semibold text-tg-muted">Прогресс событий</span>
+                <span class="font-bold text-white tabular-nums">${completedGuideEvents}/${totalGuideEvents} · ${guideProgressPercent}%</span>
+              </div>
+              <div class="h-1.5 w-full overflow-hidden rounded-full bg-slate-700/70">
+                <div class="h-full rounded-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-300" style="width: ${guideProgressPercent}%"></div>
               </div>
             </div>
 
