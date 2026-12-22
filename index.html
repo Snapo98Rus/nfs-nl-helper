@@ -4520,6 +4520,7 @@
             try {
               await CloudStorage.addEventCashAttempt(eventId, amount, createEventId());
               if (hasBalance) eventCashBalanceInputs[eventId] = String(creditsValue);
+              else delete eventCashBalanceInputs[eventId];
               if (input) input.value = '';
               await refreshCashData(eventId);
               showToast('Попытка сохранена');
