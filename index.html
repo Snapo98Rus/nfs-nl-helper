@@ -1466,6 +1466,18 @@
           appState.progressByCar = appState.progressByCar || {};
 
           for (const [carId, row] of progressByCarId.entries()) {
+            // У Jesko Absolut облачный статус «не завершено» должен исправлять
+            // старое локальное автозавершение, даже если прогресс ещё в outbox.
+            if (carId === 'koenigsegg_jesko_absolut_my4i8jfp'
+              && row.custom_overrides
+              && row.custom_overrides.eventCompleted === false) {
+              const jesko = appState.cars.find((c) => c.id === carId);
+              if (jesko) {
+                appState.progressByCar[carId] = appState.progressByCar[carId]
+                  || createEmptyCarProgress(jesko);
+                appState.progressByCar[carId].eventCompleted = false;
+              }
+            }
             if (outbox.progressCarIds.includes(carId)) continue;
             const carObj = appState.cars.find((c) => c.id === carId);
             if (!carObj) continue;
