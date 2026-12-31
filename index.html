@@ -1892,6 +1892,8 @@
       let huntGoalEditorOpen = false;
       let targetNamesEditorOpen = false;
       let showZeroHuntItems = false;
+      let showHuntSurplus = false;
+      let huntSurplusModeManuallySet = false;
       let progressActionsExpanded = false;
       let progressActionsCarId = null;
       let eventActionMenuCarId = null;
@@ -2083,6 +2085,7 @@
             logged,
             stock,
             remainingToHunt,
+            surplus: Math.max(0, logged - neededToFarm),
             fixedTotal: fixTot,
             fixedReceived: fixRec,
             fixedRemaining: fixRemaining
@@ -2092,6 +2095,7 @@
         const totalNeededToFarm = items.reduce((acc, it) => acc + it.neededToFarm, 0);
         const totalLogged = items.reduce((acc, it) => acc + Math.min(it.logged, it.neededToFarm), 0);
         const totalRemaining = items.reduce((acc, it) => acc + it.remainingToHunt, 0);
+        const totalSurplus = items.reduce((acc, it) => acc + it.surplus, 0);
         const progressPercent = totalNeededToFarm > 0
           ? Math.min(100, Math.round((totalLogged / totalNeededToFarm) * 100))
           : 100;
@@ -2102,6 +2106,7 @@
           totalNeededToFarm,
           totalLogged,
           totalRemaining,
+          totalSurplus,
           progressPercent
         };
       }
@@ -2364,6 +2369,9 @@
       // 6. ВКЛАДКА 1: ГЛАВНОЕ / ДОБЫЧА
       // =========================================================================
       function renderHuntView(car, prog, stats) {
+        if (stats.totalRemaining === 0 && !huntSurplusModeManuallySet) showHuntSurplus = true;
+        const isSurplusMode = showHuntSurplus;
+        const getHuntDisplayQuantity = (item) => isSurplusMode ? item.surplus : item.remainingToHunt;
         const conversionItems = stats.items.filter(
           (it) => it.part.tier === 3 && (
             it.neededToFarm > 0 ||
@@ -2376,10 +2384,10 @@
 
         // По умолчанию в приоритетах показываем только материалы с положительным остатком.
         // Переделочники подчиняются тому же правилу; нулевые доступны по кнопке «Показать нулевые остатки».
-        const huntSourceItems = stats.items.filter((it) =>
-          showZeroHuntItems || it.remainingToHunt > 0
-        );
-        const availableItems = huntSourceItems.filter((it) => it.remainingToHunt > 0 || it.part.tier === 3);
+        const huntSourceItems = isSurplusMode
+          ? stats.items.filter((it) => it.surplus > 0)
+          : stats.items.filter((it) => showZeroHuntItems || it.remainingToHunt > 0);
+        const availableItems = huntSourceItems.filter((it) => getHuntDisplayQuantity(it) > 0 || it.part.tier === 3);
         const availableHuntCount = stats.items.filter((it) => it.remainingToHunt > 0).length;
         if (huntTierFilter !== 'all' && !availableItems.some((it) => String(it.part.tier) === String(huntTierFilter))) huntTierFilter = 'all';
         if (huntSystemFilter !== 'all' && !availableItems.some((it) => it.part.system === huntSystemFilter)) huntSystemFilter = 'all';
@@ -2388,7 +2396,7 @@
           .filter((it) => huntSystemFilter === 'all' || it.part.system === huntSystemFilter)
           .sort((a, b) => {
             if (huntSortMode === 'order') return PARTS_CATALOG.findIndex((p) => p.id === a.part.id) - PARTS_CATALOG.findIndex((p) => p.id === b.part.id);
-            if (b.remainingToHunt !== a.remainingToHunt) return b.remainingToHunt - a.remainingToHunt;
+            if (getHuntDisplayQuantity(b) !== getHuntDisplayQuantity(a)) return getHuntDisplayQuantity(b) - getHuntDisplayQuantity(a);
             return PARTS_CATALOG.findIndex((p) => p.id === a.part.id) - PARTS_CATALOG.findIndex((p) => p.id === b.part.id);
           });
         const activeRequirements = clonePartMap((car.requirementsByStars && car.requirementsByStars[String(prog.targetStars || 4)]) || {}, 0);
@@ -2501,7 +2509,7 @@
           <section class="space-y-2">
             <div class="flex items-center justify-between gap-2 px-0.5">
               <h2 class="text-xs uppercase tracking-wider font-extrabold text-tg-muted">
-                Приоритет добычи (${huntList.length})
+                ${isSurplusMode ? 'Излишки материалов' : 'Приоритет добычи'} (${huntList.length})
               </h2>
               <div class="flex items-center gap-1">
                 <button type="button" id="huntSortRemainingBtn" class="touch-btn px-2 py-1 rounded-lg border text-[10px] font-bold ${huntSortMode === 'remaining' ? 'bg-sky-500/20 border-sky-400/50 text-sky-200' : 'bg-tg-bg border-tg-border text-tg-muted'}">По остатку</button>
@@ -2509,9 +2517,9 @@
               </div>
             </div>
             ${huntList.length === 0 ? `
-              <div class="${availableHuntCount === 0 ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-tg-bg border-tg-border'} border rounded-2xl p-4 text-center space-y-1">
-                <div class="text-sm font-extrabold ${availableHuntCount === 0 ? 'text-emerald-300' : 'text-white'}">${availableHuntCount === 0 ? `Все детали для цели «${escapeHtml(getTargetLabel(prog.targetStars))}» добыты!` : 'По выбранным фильтрам материалов нет'}</div>
-                <div class="text-xs text-tg-muted">${availableHuntCount === 0 ? 'Завершённые детали скрыты, чтобы не загромождать экран.' : 'Измените тип материала или узел, чтобы увидеть другие позиции.'}</div>
+              <div class="${isSurplusMode ? 'bg-violet-500/10 border-violet-400/30' : (availableHuntCount === 0 ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-tg-bg border-tg-border')} border rounded-2xl p-4 text-center space-y-1">
+                <div class="text-sm font-extrabold ${isSurplusMode ? 'text-violet-200' : (availableHuntCount === 0 ? 'text-emerald-300' : 'text-white')}">${isSurplusMode ? 'Пока нет материалов с избытком' : (availableHuntCount === 0 ? `Все детали для цели «${escapeHtml(getTargetLabel(prog.targetStars))}» добыты!` : 'По выбранным фильтрам материалов нет')}</div>
+                <div class="text-xs text-tg-muted">${isSurplusMode ? 'Излишек появится, когда добытое количество превысит цель.' : (availableHuntCount === 0 ? 'Завершённые детали скрыты, чтобы не загромождать экран.' : 'Измените тип материала или узел, чтобы увидеть другие позиции.')}</div>
               </div>
             ` : huntList.map((it) => `
               <div class="bg-tg-card border border-tg-border rounded-2xl p-3 flex items-center justify-between gap-2.5">
@@ -2534,8 +2542,8 @@
 
                 <div class="flex items-center gap-2 shrink-0">
                   <div class="text-right mr-1">
-                    <div class="text-[10px] uppercase text-tg-muted font-bold">Осталось</div>
-                    <div class="text-lg font-extrabold text-tg-accent leading-none">${it.remainingToHunt}</div>
+                    <div class="text-[10px] uppercase ${isSurplusMode ? 'text-violet-300' : 'text-tg-muted'} font-bold">${isSurplusMode ? 'Избыток' : 'Осталось'}</div>
+                    <div class="text-lg font-extrabold ${isSurplusMode ? 'text-violet-300' : 'text-tg-accent'} leading-none">${getHuntDisplayQuantity(it)}</div>
                   </div>
                   <button
                     type="button"
@@ -2549,7 +2557,7 @@
                     type="button"
                     data-hunt-inc="${it.part.id}"
                     aria-label="Добавить добытую деталь"
-                    class="hunt-inc-btn touch-btn px-3.5 h-10 rounded-xl bg-tg-accent hover:bg-sky-300 text-slate-950 font-extrabold text-sm flex items-center justify-center shadow"
+                    class="hunt-inc-btn touch-btn px-3.5 h-10 rounded-xl ${isSurplusMode ? 'bg-violet-400 hover:bg-violet-300' : 'bg-tg-accent hover:bg-sky-300'} text-slate-950 font-extrabold text-sm flex items-center justify-center shadow"
                   >
                     +1
                   </button>
@@ -2557,8 +2565,11 @@
               </div>
             `).join('')}
             <div class="flex items-center justify-between gap-2 pt-1">
-              <button type="button" id="toggleZeroHuntItemsBtn" aria-pressed="${showZeroHuntItems}" class="touch-btn px-2.5 py-1.5 rounded-lg bg-tg-bg border border-tg-border text-[10px] font-bold text-tg-muted">${showZeroHuntItems ? 'Скрыть нулевые остатки' : 'Показать нулевые остатки'}</button>
+              <button type="button" id="toggleZeroHuntItemsBtn" aria-pressed="${showZeroHuntItems}" class="touch-btn px-2.5 py-1.5 rounded-lg bg-tg-bg border border-tg-border text-[10px] font-bold text-tg-muted ${isSurplusMode ? 'opacity-50' : ''}" ${isSurplusMode ? 'disabled' : ''}>${showZeroHuntItems ? 'Скрыть нулевые остатки' : 'Показать нулевые остатки'}</button>
               <button type="button" id="toggleHuntGoalEditorBtn" class="touch-btn px-2.5 py-1.5 rounded-lg bg-tg-bg border border-tg-border text-[10px] font-bold text-amber-300">${huntGoalEditorOpen ? 'Скрыть цели' : '✎ Редактировать цели'}</button>
+            </div>
+            <div class="flex justify-start">
+              <button type="button" id="toggleHuntSurplusBtn" aria-pressed="${isSurplusMode}" class="touch-btn px-2.5 py-1.5 rounded-lg border text-[10px] font-bold ${isSurplusMode ? 'bg-violet-500/15 border-violet-400/40 text-violet-200' : 'bg-tg-bg border-tg-border text-tg-muted'}">${isSurplusMode ? 'Показать приоритет добычи' : 'Показать излишки'}</button>
             </div>
             ${huntGoalEditorOpen ? `
               <div class="bg-tg-bg/70 border border-amber-400/30 rounded-xl p-3 space-y-2">
@@ -4074,6 +4085,12 @@
         const toggleZeroItemsBtn = document.getElementById('toggleZeroHuntItemsBtn');
         if (toggleZeroItemsBtn) toggleZeroItemsBtn.addEventListener('click', () => {
           showZeroHuntItems = !showZeroHuntItems;
+          renderView();
+        });
+        const toggleHuntSurplusBtn = document.getElementById('toggleHuntSurplusBtn');
+        if (toggleHuntSurplusBtn) toggleHuntSurplusBtn.addEventListener('click', () => {
+          huntSurplusModeManuallySet = true;
+          showHuntSurplus = !showHuntSurplus;
           renderView();
         });
         const toggleGoalEditorBtn = document.getElementById('toggleHuntGoalEditorBtn');
